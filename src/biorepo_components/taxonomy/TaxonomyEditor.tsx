@@ -335,7 +335,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
 
   return (
     <div className={styles.editor}>
-      <div className={`${styles.toolbar} ${tab === 'Assembly' ? styles.assemblyToolbar : ''}`}>
+      <div className={styles.toolbar}>
         {tab === 'Assembly' && (
           <div className={styles.assemblyModes} role="group" aria-label="Assembly mode">
             <button
@@ -356,24 +356,27 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
             </button>
           </div>
         )}
-        <nav className={styles.nav} aria-label="Taxonomy management">
-          {tabs.map((item) => (
-            <button
-              className={styles.tab}
-              type="button"
-              key={item}
-              aria-current={item === tab ? 'page' : undefined}
-              onClick={() => setTab(item)}
-            >
-              {item}
-            </button>
-          ))}
-        </nav>
-        {version !== undefined && (
-          <span className={styles.muted}>
-            Version {version}
-          </span>
-        )}
+        <div className={styles.toolbarNavigation}>
+          <nav className={styles.nav} aria-label="Taxonomy management">
+            {tabs.map((item) => (
+              <button
+                className={styles.tab}
+                type="button"
+                key={item}
+                data-label={item}
+                aria-current={item === tab ? 'page' : undefined}
+                onClick={() => setTab(item)}
+              >
+                <span>{item}</span>
+              </button>
+            ))}
+          </nav>
+          {version !== undefined && (
+            <span className={styles.muted}>
+              Version {version}
+            </span>
+          )}
+        </div>
       </div>
 
       {error && (

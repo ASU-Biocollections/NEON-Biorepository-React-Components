@@ -35,12 +35,23 @@
   border-bottom: 1px solid var(--tax-border);
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
-  justify-content: space-between;
-  margin-bottom: 16px;
+  font-size: 13px;
+  gap: 8px 16px;
+  margin-bottom: 6px;
+  padding-bottom: 5px;
 }
 
-.nav { display: flex; flex-wrap: wrap; gap: 4px; }
+.toolbarNavigation {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  justify-content: flex-end;
+  margin-inline-start: auto;
+  min-width: 0;
+}
+
+.nav { display: flex; flex-wrap: wrap; justify-content: flex-end; }
 
 .tab {
   background: none;
@@ -48,18 +59,18 @@
   border-bottom: 2px solid transparent;
   color: var(--tax-text);
   cursor: pointer;
+  display: grid;
   font: inherit;
-  padding: 10px 13px;
+  padding: 4px 8px;
 }
 
+.tab::before, .tab > span { grid-area: 1 / 1; }
+.tab::before { content: attr(data-label); font-weight: 600; visibility: hidden; }
 .tab[aria-current] { border-bottom-color: var(--tax-primary); color: var(--tax-primary); font-weight: 600; }
 
 .workspace { align-items: start; display: grid; gap: 16px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .neonWorkspace { grid-template-columns: minmax(220px, 1fr) minmax(0, 2fr); }
 
-.assemblyToolbar { font-size: 13px; gap: 8px 16px; margin-bottom: 6px; padding-bottom: 5px; }
-.assemblyToolbar .nav { gap: 0; margin-inline-start: auto; }
-.assemblyToolbar .tab { padding: 4px 8px; }
 .assemblyModes { display: flex; flex-wrap: wrap; gap: 3px; }
 .assemblyModes .button { font-size: inherit; min-height: 26px; padding: 2px 9px; }
 .assemblyModes .button[aria-pressed='true'] {
@@ -244,7 +255,7 @@
 
 @media (max-width: 760px) {
   .workspace, .assemblyWorkspace { grid-template-columns: 1fr; }
-  .assemblyToolbar .nav { margin-inline-start: 0; }
+  .toolbarNavigation { flex-basis: 100%; }
   .assemblySource {
     border-block-start: 1px solid var(--tax-border);
     border-inline-start: 0;
