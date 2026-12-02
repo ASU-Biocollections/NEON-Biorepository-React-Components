@@ -205,11 +205,93 @@ function useLinkedTaxon(apiUrl: string, tid?: number | null, provided?: LinkTarg
   return [value, setValue] as const;
 }
 
+interface MoveBranchProps {
+  apiUrl: string;
+  csrfToken: string;
+  taxon: BiorepoTaxon;
+  onMoved: (tid: number) => void;
+  onClose: () => void;
+}
+
+export function MoveBranchDialog({ apiUrl, csrfToken, taxon, onMoved, onClose }: MoveBranchProps) {
+  const fieldId = useId();
+  const [currentParent] = useLinkedTaxon(apiUrl, taxon.parentTid);
+  const [moveToRoot, setMoveToRoot] = useState(false);
+  const [parent, setParent] = useState<LinkTarget | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const parentTid = moveToRoot ? null : parent?.tid;
+  const canMove = parentTid !== undefined && parentTid !== (taxon.parentTid ?? null);
+
+  async function move(event: SubmitEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canMove || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      const moved = await write<BiorepoTaxon>(apiUrl, csrfToken, 'move-branch', {
+        tid: taxon.tid,
+        parentTid,
+        expectedParentTid: taxon.parentTid ?? null,
+      });
+      if (!acceptedNode(moved) || (moved.parentTid ?? null) !== parentTid) {
+        throw new Error('This branch changed while the dialog was open. Reload the tree and try again.');
+      }
+      onMoved(moved.tid);
+    } catch (err) {
+      setError(messageFor(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <EditorDialog title={`Move the ${taxon.name} branch`} busy={busy} onClose={onClose}>
+      <form className={styles.form} onSubmit={move}>
+        <p>Move this taxon and all its descendants together.</p>
+        {currentParent ? (
+          <p>Currently under <strong>{currentParent.name}</strong>.</p>
+        ) : <p>This is a top-level branch.</p>}
+        <label className={styles.field} htmlFor={fieldId}>
+          Destination
+          <select
+            id={fieldId}
+            value={moveToRoot ? 'root' : 'parent'}
+            disabled={busy}
+            onChange={(event) => setMoveToRoot(event.target.value === 'root')}
+          >
+            <option value="parent">Under another taxon</option>
+            <option value="root" disabled={taxon.parentTid == null}>Top level</option>
+          </select>
+        </label>
+        {!moveToRoot && (
+          <TaxonPicker
+            apiUrl={apiUrl}
+            label="New parent taxon"
+            value={parent}
+            exclude={taxon.tid}
+            filter={acceptedNode}
+            onSelect={setParent}
+            disabled={busy}
+          />
+        )}
+        {error && <p className={styles.error} role="alert">{error}</p>}
+        <div className={styles.actions}>
+          <button type="submit" className={styles.primary} disabled={!canMove || busy}>
+            {busy ? 'Moving…' : 'Move branch'}
+          </button>
+        </div>
+      </form>
+    </EditorDialog>
+  );
+}
+
 interface EditProps {
   apiUrl: string;
   csrfToken: string;
   taxon?: BiorepoTaxon;
   initialParent?: BiorepoTaxon;
+  placing?: boolean;
   onSaved: (tid: number) => void;
   onClose: () => void;
 }
@@ -227,6 +309,7 @@ export function EditTaxonDialog({
   csrfToken,
   taxon,
   initialParent,
+  placing = false,
   onSaved,
   onClose,
 }: EditProps) {
@@ -253,6 +336,7 @@ export function EditTaxonDialog({
   const [rankError, setRankError] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const canSave = !!name.trim() && !!rankId && (synonym ? !!accepted : !placing || !!parent);
 
   useEffect(() => {
     if (!loadingRanks) return undefined;
@@ -274,11 +358,11 @@ export function EditTaxonDialog({
 
   async function save(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!name.trim() || !rankId || (synonym && !accepted) || busy) return;
+    if (!canSave || busy) return;
     setError('');
     setBusy(true);
     try {
-      const saved = await write<{ tid: number }>(apiUrl, csrfToken, 'save', {
+      const saved = await write<{ tid: number }>(apiUrl, csrfToken, placing ? 'place-neon-name' : 'save', {
         tid: taxon?.tid,
         name: name.trim(),
         author: author.trim(),
@@ -301,7 +385,7 @@ export function EditTaxonDialog({
   const addTitle = initialParent ? 'Add child taxon' : 'Add root taxon';
   return (
     <EditorDialog
-      title={taxon ? `Edit ${taxon.name}` : addTitle}
+      title={taxon ? `${placing ? 'Place' : 'Edit'} ${taxon.name}` : addTitle}
       busy={busy}
       onClose={onClose}
     >
@@ -451,9 +535,9 @@ export function EditTaxonDialog({
           <button
             type="submit"
             className={styles.primary}
-            disabled={busy || !name.trim() || !rankId || (synonym && !accepted)}
+            disabled={busy || !canSave}
           >
-            {busy ? 'Saving…' : 'Save taxon'}
+            {busy ? 'Saving…' : placing ? 'Place name' : 'Save taxon'}
           </button>
         </div>
       </form>

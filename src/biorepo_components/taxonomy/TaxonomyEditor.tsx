@@ -19,8 +19,11 @@ import {
   AcceptedLinksDialog,
   EditTaxonDialog,
   EditorDialog,
+  MoveBranchDialog,
   RemapDialog,
 } from './TaxonomyEditorDialogs';
+import TaxonomyEditorColReleases from './TaxonomyEditorColReleases';
+import TaxonomyEditorNeonNames from './TaxonomyEditorNeonNames';
 import TaxonomyEditorHistory, { runLabel } from './TaxonomyEditorHistory';
 import type { TaxonomyRun } from './TaxonomyEditorHistory';
 import TaxonomyEditorTree, { TaxonName } from './TaxonomyEditorTree';
@@ -28,20 +31,8 @@ import TaxonomyEditorDatasetPicker from './TaxonomyEditorDatasetPicker';
 import TaxonomyExplorer from './TaxonomyExplorer';
 import styles from './TaxonomyEditor.module.css';
 
-const tabs = ['Assembly', 'Sectors', 'Sources', 'History'] as const;
-const groups = [
-  'ALGAE',
-  'BEETLE',
-  'BIRD',
-  'FISH',
-  'HERPETOLOGY',
-  'MACROINVERTEBRATE',
-  'MOSQUITO',
-  'MOSQUITO_PATHOGENS',
-  'SMALL_MAMMAL',
-  'PLANT',
-  'TICK',
-];
+const tabs = ['Assembly', 'Sectors', 'NEON Sync', 'CoL Versions', 'Sources', 'History'] as const;
+const allGroups = 'all';
 
 interface EditorProps {
   apiUrl: string;
@@ -52,7 +43,9 @@ interface EditorProps {
 type Tab = (typeof tabs)[number];
 type AssemblyMode = 'modify' | 'sectors';
 type Dialog
-  = 'add-root' | 'add-child' | 'edit' | 'accepted-links' | 'unplace' | 'remap';
+  = 'add-root' | 'add-child' | 'edit' | 'move' | 'accepted-links' | 'unplace' | 'remap';
+type TaxonomyUpdate = { kind: 'refresh'; rootTid: number; datasetKey?: string | null }
+  | { kind: 'neon'; group: string };
 
 function titleForSector(sector: Sector) {
   return sector.rootName || (sector.rootTid ? `Taxon ${sector.rootTid}` : 'Backbone');
@@ -73,7 +66,10 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [running, setRunning] = useState<TaxonomyRun>();
   const stopAfterBatch = useRef(false);
   const selectedId = useRef<number | null>(null);
-  const [group, setGroup] = useState('');
+  const [group, setGroup] = useState(allGroups);
+  const [neonGroups, setNeonGroups] = useState<string[]>();
+  const [neonGroupsError, setNeonGroupsError] = useState('');
+  const [pendingPlacement, setPendingPlacement] = useState<BiorepoTaxon>();
   const [revision, setRevision] = useState(0);
   const [navigationVersion, setNavigationVersion] = useState(0);
   const [version, setVersion] = useState<number>();
@@ -103,6 +99,23 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       active = false;
     };
   }, [apiUrl, revision]);
+
+  useEffect(() => {
+    if (tab !== 'NEON Sync') return undefined;
+    const controller = new AbortController();
+    read<{ neonGroups?: string[] }>(apiUrl, 'options', {}, { signal: controller.signal })
+      .then(({ neonGroups: available }) => {
+        if (controller.signal.aborted) return;
+        setNeonGroups(available ?? []);
+        setNeonGroupsError(available?.length ? '' : 'No NEON taxon groups are available.');
+      })
+      .catch((err) => {
+        if (controller.signal.aborted) return;
+        setNeonGroups(undefined);
+        setNeonGroupsError(messageFor(err));
+      });
+    return () => controller.abort();
+  }, [apiUrl, tab]);
 
   const loadSource = useCallback(
     (parent: EditorNode['id'] | null, offset: number, limit: number) => (
@@ -186,20 +199,20 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     }
   }
 
-  function saveSource(tid: number) {
-    if (!sourceDataset) return;
+  function saveSource(tid: number, dataset = sourceDataset) {
+    if (!dataset) return;
     mutate(async () => {
       await write<Sector>(apiUrl, csrfToken, 'save-source', {
         rootTid: tid,
-        datasetKey: sourceDataset.datasetKey,
-        label: sourceDataset.label,
+        datasetKey: dataset.datasetKey,
+        label: dataset.label,
         sourceRootId: tid ? sourceRootId : undefined,
       });
       setNotice(
-        'Source assignment saved. Refresh this sector to update its classification.',
+        tid ? 'Source assignment saved. Refresh this sector to update its classification.'
+          : 'Backbone source saved. Apply the release or refresh the backbone to update the tree.',
       );
       refreshView();
-      if (!tid) setTab('Sectors');
     });
   }
 
@@ -215,39 +228,56 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     });
   }
 
-  function runUpdate(kind: 'refresh' | 'neon', target: number | string, runId?: number) {
+  function runUpdates(
+    updates: TaxonomyUpdate[], { runId, openHistory = true }: { runId?: number; openHistory?: boolean } = {},
+  ) {
+    if (!updates.length) return;
     mutate(async () => {
       stopAfterBatch.current = false;
-      const action = kind === 'neon' ? 'import-neon' : 'refresh';
-      const fields = kind === 'neon' ? { group: target } : { rootTid: target };
       let run: TaxonomyRun | undefined;
+      let batchRunId = runId;
+      let complete = 0;
+      let changed = 0;
+      let unresolved = 0;
       try {
-        do {
-          // Each request advances the run created by the previous request.
-          // eslint-disable-next-line no-await-in-loop
-          run = await write<TaxonomyRun>(apiUrl, csrfToken, action, {
-            ...fields,
-            runId: run?.runId ?? runId,
-          });
-          setRunning(run);
-          if (run.status === 'running' && !stopAfterBatch.current) {
+        for (const update of updates) {
+          const action = update.kind === 'neon' ? 'import-neon' : 'refresh';
+          const fields = update.kind === 'neon' ? { group: update.group }
+            : { rootTid: update.rootTid, datasetKey: update.datasetKey ?? undefined };
+          do {
+            // Each request advances the run created by the previous request.
             // eslint-disable-next-line no-await-in-loop
-            await new Promise<void>((resolve) => { setTimeout(resolve, 200); });
+            run = await write<TaxonomyRun>(apiUrl, csrfToken, action, { ...fields, runId: batchRunId });
+            batchRunId = run.runId;
+            setRunning(run);
+            if (run.status === 'running' && !stopAfterBatch.current) {
+              // eslint-disable-next-line no-await-in-loop
+              await new Promise<void>((resolve) => { setTimeout(resolve, 200); });
+            }
+          } while (run.status === 'running' && !stopAfterBatch.current);
+          changed += run.changed ?? 0;
+          unresolved += run.unresolved ?? 0;
+          if (run.status === 'complete') complete++;
+          if (run.status !== 'complete' || stopAfterBatch.current) {
+            break;
           }
-        } while (run.status === 'running' && !stopAfterBatch.current);
+          batchRunId = undefined;
+        }
 
-        const counts = `${run.changed ?? 0} changed, ${run.unresolved ?? 0} unresolved`;
-        setNotice(
-          run.status === 'running'
-            ? 'Update paused. Resume it from History.'
-            : `${runLabel(run)} ${run.status}. ${counts}.`,
-        );
+        const counts = `${changed} changed, ${unresolved} unresolved`;
+        if (run?.status === 'running') {
+          setNotice('Update paused. Resume this run from History.');
+        } else if (updates.length > 1) {
+          setNotice(`NEON sync finished for ${complete} of ${updates.length} groups. ${counts}.`);
+        } else if (run) {
+          setNotice(`${runLabel(run)} ${run.status}. ${counts}.`);
+        }
       } finally {
         setRunning(undefined);
         refreshView();
         if (run?.runId ?? runId) {
           setSelectedRunId(run?.runId ?? runId ?? null);
-          setTab('History');
+          if (openHistory) setTab('History');
         }
       }
     });
@@ -293,6 +323,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const sourceTaxon = sourceNode?.name || sourceRootId;
   const sectorTarget = selected && selected.acceptedTid === selected.tid && selected.status !== 'unplaced'
     ? selected.tid : undefined;
+  const backendGroups = group === allGroups ? neonGroups : neonGroups?.filter((item) => item === group);
   const datasetPicker = (
     <TaxonomyEditorDatasetPicker
       apiUrl={apiUrl}
@@ -474,6 +505,16 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   >
                     Edit taxon
                   </button>
+                  {sectorTarget !== undefined && (
+                    <button
+                      type="button"
+                      className={styles.button}
+                      disabled={busy}
+                      onClick={() => setDialog('move')}
+                    >
+                      Move branch
+                    </button>
+                  )}
                   <button
                     type="button"
                     className={styles.button}
@@ -618,10 +659,12 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                               <button
                                 type="button"
                                 className={styles.primary}
-                                onClick={() => runUpdate('refresh', sector.rootTid)}
+                                onClick={() => runUpdates([{
+                                  kind: 'refresh', rootTid: sector.rootTid, datasetKey: sector.datasetKey,
+                                }])}
                                 disabled={busy}
                               >
-                                Refresh sector
+                                {sector.rootTid ? 'Refresh sector' : 'Refresh backbone'}
                               </button>
                               {sector.rootTid > 0 && (
                                 <button
@@ -649,62 +692,33 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         </section>
       )}
 
-      {tab === 'Sources' && (
-        <div className={styles.workspace}>
-          <section className={styles.panel} aria-label="ChecklistBank data sources">
-            <div className={styles.panelHeader}>
-              <h2 className={styles.panelTitle}>ChecklistBank sources</h2>
-            </div>
-            <div className={styles.panelBody}>
-              {datasetPicker}
-              {sectors && (
-                <div>
-                  <p className={styles.muted}>Current backbone</p>
-                  <p>
-                    {sectors.find((sector) => sector.rootTid === 0)?.label
-                      || 'No backbone assigned.'}
-                  </p>
-                </div>
-              )}
-              {sourceDataset && (
-                <div className={styles.actions}>
-                  <span>
-                    {sourceDataset.label}
-                    {' '}
-                    <span className={styles.muted}>
-                      {sourceDataset.version || sourceDataset.datasetKey}
-                    </span>
-                  </span>
-                  <button
-                    type="button"
-                    className={styles.button}
-                    onClick={() => setTab('Assembly')}
-                  >
-                    Browse source
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.primary}
-                    disabled={busy}
-                    onClick={() => saveSource(0)}
-                  >
-                    Use as backbone
-                  </button>
-                </div>
-              )}
-            </div>
-          </section>
+      {tab === 'CoL Versions' && (
+        <TaxonomyEditorColReleases
+          apiUrl={apiUrl}
+          revision={revision}
+          busy={busy}
+          onSave={(dataset) => saveSource(0, dataset)}
+          onRefresh={(datasetKey) => runUpdates([{ kind: 'refresh', rootTid: 0, datasetKey }])}
+        />
+      )}
+
+      {tab === 'NEON Sync' && (
+        <div className={`${styles.workspace} ${styles.neonWorkspace}`}>
           <section className={styles.panel} aria-label="Import NEON taxon names">
             <div className={styles.panelHeader}>
-              <h2 className={styles.panelTitle}>NEON taxon names</h2>
+              <h2 className={styles.panelTitle}>Sync NEON taxon names</h2>
             </div>
             <form
               className={styles.panelBody}
               onSubmit={(event) => {
                 event.preventDefault();
-                if (group) runUpdate('neon', group);
+                if (backendGroups?.length) {
+                  runUpdates(backendGroups.map((item) => ({ kind: 'neon', group: item })), { openHistory: false });
+                }
               }}
             >
+              <p>Import new scientific names from NEON for placement in the Biorepository tree.</p>
+              {neonGroupsError && <p className={styles.error} role="alert">{neonGroupsError}</p>}
               <label className={styles.field} htmlFor={groupId}>
                 Taxon group
                 <select
@@ -712,10 +726,10 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   value={group}
                   onChange={(event) => setGroup(event.target.value)}
                   required
-                  disabled={busy}
+                  disabled={busy || !neonGroups?.length}
                 >
-                  <option value="">Select group</option>
-                  {groups.map((item) => (
+                  <option value={allGroups}>All taxon groups</option>
+                  {neonGroups?.map((item) => (
                     <option key={item} value={item}>
                       {item.replaceAll('_', ' ')}
                     </option>
@@ -723,13 +737,56 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                 </select>
               </label>
               <div>
-                <button type="submit" className={styles.primary} disabled={!group || busy}>
-                  Import name updates
+                <button type="submit" className={styles.primary} disabled={busy || !backendGroups?.length}>
+                  Sync NEON names
                 </button>
               </div>
             </form>
           </section>
+          <TaxonomyEditorNeonNames
+            apiUrl={apiUrl}
+            revision={revision}
+            busy={busy}
+            onPlace={setPendingPlacement}
+          />
         </div>
+      )}
+
+      {tab === 'Sources' && (
+        <section className={styles.panel} aria-label="Other ChecklistBank data sources">
+          <div className={styles.panelHeader}>
+            <h2 className={styles.panelTitle}>Other ChecklistBank datasets</h2>
+          </div>
+          <div className={styles.panelBody}>
+            {datasetPicker}
+            {sourceDataset && (
+              <div className={styles.actions}>
+                <span>
+                  {sourceDataset.label}
+                  {' '}
+                  <span className={styles.muted}>
+                    {sourceDataset.version || sourceDataset.datasetKey}
+                  </span>
+                </span>
+                <button
+                  type="button"
+                  className={styles.button}
+                  onClick={() => setTab('Assembly')}
+                >
+                  Browse source
+                </button>
+                <button
+                  type="button"
+                  className={styles.primary}
+                  disabled={busy}
+                  onClick={() => saveSource(0)}
+                >
+                  Use as backbone
+                </button>
+              </div>
+            )}
+          </div>
+        </section>
       )}
 
       {tab === 'History' && (
@@ -740,9 +797,11 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           onSelect={setSelectedRunId}
           busy={busy}
           onOpenTaxon={showTaxonInAssembly}
-          onResume={(run) => (run.kind === 'neon'
-            ? runUpdate('neon', run.group ?? '', run.runId)
-            : runUpdate('refresh', run.rootTid ?? 0, run.runId))}
+          onResume={(run) => (run.kind === 'neon' && run.group
+            ? runUpdates([{ kind: 'neon', group: run.group }], { runId: run.runId })
+            : runUpdates([{
+              kind: 'refresh', rootTid: run.rootTid ?? 0, datasetKey: run.datasetKey,
+            }], { runId: run.runId }))}
           onCancel={(run) => cancelRun(run)}
         />
       )}
@@ -767,6 +826,34 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           onChanged={(taxon) => {
             setSelected(taxon);
             setRevision((n) => n + 1);
+          }}
+        />
+      )}
+      {dialog === 'move' && selected && (
+        <MoveBranchDialog
+          apiUrl={apiUrl}
+          csrfToken={csrfToken}
+          taxon={selected}
+          onClose={() => setDialog(null)}
+          onMoved={(tid) => {
+            setDialog(null);
+            setNotice('Branch moved.');
+            refreshView();
+            showTaxonInAssembly(tid);
+          }}
+        />
+      )}
+      {pendingPlacement && (
+        <EditTaxonDialog
+          apiUrl={apiUrl}
+          csrfToken={csrfToken}
+          taxon={pendingPlacement}
+          placing
+          onClose={() => setPendingPlacement(undefined)}
+          onSaved={() => {
+            setPendingPlacement(undefined);
+            setNotice('NEON name placed in the taxonomy.');
+            refreshView();
           }}
         />
       )}

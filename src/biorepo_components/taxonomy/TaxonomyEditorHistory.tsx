@@ -1,17 +1,19 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { messageFor, read } from './TaxonomyEditorApi';
 import styles from './TaxonomyEditor.module.css';
 
 export interface TaxonomyRun {
   id: number;
   runId: number;
-  kind: 'refresh' | 'neon' | 'edit' | 'remap';
+  kind: 'refresh' | 'neon' | 'edit' | 'remap' | 'source';
   status: 'running' | 'complete' | 'cancelled' | 'stale' | 'failed';
   rootTid?: number | null;
   datasetKey?: string | null;
+  sourceRootId?: string | null;
   group?: string | null;
+  actorUid?: number | null;
   baseVersion?: number | null;
   version?: number | null;
   processed?: number;
@@ -37,6 +39,13 @@ interface RunDetails extends TaxonomyRun {
   changeTotal: number;
 }
 
+interface RunList {
+  runs: TaxonomyRun[];
+  hasOlderRuns: boolean;
+  request: symbol;
+}
+
+const RUN_LIMIT = 50;
 const CHANGE_LIMIT = 40;
 
 const CHANGE_FIELDS = {
@@ -51,6 +60,10 @@ const CHANGE_FIELDS = {
   status: 'Status',
   source: 'Source',
   sourceId: 'Source ID',
+  datasetKey: 'Dataset ID',
+  label: 'Dataset name',
+  version: 'Dataset version',
+  sourceRootId: 'Source taxon ID',
   sinceOccid: 'After specimen ID',
   throughOccid: 'Through specimen ID',
   occurrences: 'Specimens updated',
@@ -60,7 +73,22 @@ export function runLabel(run: TaxonomyRun) {
   if (run.kind === 'neon') return `NEON import${run.group ? ` · ${run.group}` : ''}`;
   if (run.kind === 'edit') return 'Manual taxon edit';
   if (run.kind === 'remap') return 'Specimen remap';
+  if (run.kind === 'source') {
+    return run.rootTid ? `Sector source assignment · Taxon ${run.rootTid}` : 'Backbone source assignment';
+  }
   return run.rootTid ? `Sector refresh · Taxon ${run.rootTid}` : 'Backbone refresh';
+}
+
+function RunSource({ run }: { run: TaxonomyRun }) {
+  if (!run.datasetKey) return '—';
+  return (
+    <>
+      <a href={`https://www.checklistbank.org/dataset/${encodeURIComponent(run.datasetKey)}/about`}>
+        Dataset {run.datasetKey}
+      </a>
+      {run.sourceRootId && ` · Source taxon ${run.sourceRootId}`}
+    </>
+  );
 }
 
 function ChangeState({ state }: { state?: Record<string, unknown> | null }) {
@@ -99,27 +127,34 @@ export default function TaxonomyEditorHistory({
   onResume,
   onCancel,
 }: HistoryProps) {
-  const [runs, setRuns] = useState<TaxonomyRun[]>();
+  const [runList, setRunList] = useState<RunList>();
   const [listError, setListError] = useState('');
+  const [loadingOlderRuns, setLoadingOlderRuns] = useState(false);
   const [details, setDetails] = useState<RunDetails>();
   const [detailsError, setDetailsError] = useState('');
   const [loadingMore, setLoadingMore] = useState(false);
   const [reload, setReload] = useState(0);
+  const activeListRequest = useRef<symbol | null>(null);
+  const runs = runList?.runs;
 
   useEffect(() => {
-    let active = true;
-    read<TaxonomyRun[]>(apiUrl, 'runs')
+    const request = Symbol();
+    activeListRequest.current = request;
+    read<TaxonomyRun[]>(apiUrl, 'runs', { limit: RUN_LIMIT })
       .then((data) => {
-        if (active) {
-          setRuns(data);
+        if (activeListRequest.current === request) {
+          setRunList({ runs: data, hasOlderRuns: data.length === RUN_LIMIT, request });
           setListError('');
         }
       })
       .catch((err) => {
-        if (active) setListError(messageFor(err));
+        if (activeListRequest.current === request) setListError(messageFor(err));
+      })
+      .finally(() => {
+        if (activeListRequest.current === request) setLoadingOlderRuns(false);
       });
     return () => {
-      active = false;
+      activeListRequest.current = null;
     };
   }, [apiUrl, revision, reload]);
 
@@ -140,6 +175,27 @@ export default function TaxonomyEditorHistory({
       active = false;
     };
   }, [apiUrl, revision, reload, selectedRunId]);
+
+  async function loadOlderRuns() {
+    if (!runList?.hasOlderRuns || loadingOlderRuns || runList.request !== activeListRequest.current) return;
+    const beforeRunId = runList.runs[runList.runs.length - 1].runId;
+    setListError('');
+    setLoadingOlderRuns(true);
+    try {
+      const page = await read<TaxonomyRun[]>(apiUrl, 'runs', { limit: RUN_LIMIT, beforeRunId });
+      if (activeListRequest.current !== runList.request) return;
+      const olderRuns = page.filter((run) => run.runId < beforeRunId);
+      setRunList((current) => (current === runList ? {
+        ...runList,
+        runs: [...runList.runs, ...olderRuns],
+        hasOlderRuns: olderRuns.length === RUN_LIMIT,
+      } : current));
+    } catch (err) {
+      if (activeListRequest.current === runList.request) setListError(messageFor(err));
+    } finally {
+      if (activeListRequest.current === runList.request) setLoadingOlderRuns(false);
+    }
+  }
 
   async function loadMore() {
     if (loadingMore || !selectedRunId || !details) return;
@@ -188,11 +244,13 @@ export default function TaxonomyEditorHistory({
                 <thead>
                   <tr>
                     <th scope="col">Update</th>
+                    <th scope="col">Source dataset</th>
                     <th scope="col">Status</th>
                     <th scope="col">Version</th>
                     <th scope="col">Changed</th>
                     <th scope="col">Unresolved</th>
                     <th scope="col">Started</th>
+                    <th scope="col">Editor ID</th>
                     <th scope="col">Actions</th>
                   </tr>
                 </thead>
@@ -200,11 +258,13 @@ export default function TaxonomyEditorHistory({
                   {runs.map((run) => (
                     <tr key={run.runId}>
                       <td>{runLabel(run)}</td>
+                      <td><RunSource run={run} /></td>
                       <td>{run.status}</td>
                       <td>{run.version ?? '—'}</td>
                       <td>{run.changed ?? '—'}</td>
                       <td>{run.unresolved ?? '—'}</td>
                       <td>{run.startedAt || '—'}</td>
+                      <td>{run.actorUid ?? '—'}</td>
                       <td>
                         <div className={styles.actions}>
                           <button
@@ -219,7 +279,7 @@ export default function TaxonomyEditorHistory({
                           >
                             Changes
                           </button>
-                          {run.status === 'running' && (
+                          {run.status === 'running' && (run.kind === 'refresh' || run.kind === 'neon') && (
                             <>
                               <button
                                 type="button"
@@ -249,6 +309,18 @@ export default function TaxonomyEditorHistory({
           ) : (
             <p className={styles.muted}>No taxonomy updates yet.</p>
           ))}
+        {runList?.hasOlderRuns && (
+          <div>
+            <button
+              type="button"
+              className={styles.button}
+              disabled={loadingOlderRuns}
+              onClick={loadOlderRuns}
+            >
+              {loadingOlderRuns ? 'Loading…' : 'Load older updates'}
+            </button>
+          </div>
+        )}
         {selectedRunId && (
           <section className={styles.details} aria-label="Selected update changes">
             {detailsError && (
@@ -262,6 +334,8 @@ export default function TaxonomyEditorHistory({
             {details?.runId === selectedRunId && (
               <>
                 <h3>{runLabel(details)}</h3>
+                {details.datasetKey && <p><RunSource run={details} /></p>}
+                {details.actorUid != null && <p>Editor ID {details.actorUid}</p>}
                 {details.message && <p>{details.message}</p>}
                 {details.changes.length ? (
                   <div className={styles.tableScroll}>
