@@ -481,6 +481,16 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               Rebuild hierarchy
             </button>
           )}
+          {tab === 'NEON Sync' && (
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={busy || !neonSource || Object.keys(neonSource.groups).length === 0}
+              onClick={() => runUpdate({ kind: 'neon', group: allGroups }, { openHistory: false })}
+            >
+              Sync All
+            </button>
+          )}
           {tab === 'Sources' && (
             <>
               <button
