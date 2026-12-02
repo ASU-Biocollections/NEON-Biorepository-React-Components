@@ -77,6 +77,10 @@ const CHANGE_FIELDS = {
   occurrences: 'Specimens updated',
 } as const;
 
+const historyFields = Object.entries(CHANGE_FIELDS);
+const neonHistoryFields = historyFields.filter(([key]) => key !== 'verbatimName' && key !== 'status');
+type HistoryField = (typeof historyFields)[number];
+
 export function runLabel(run: TaxonomyRun) {
   if (run.kind === 'neon') {
     const group = run.group === 'ALL' ? 'All taxon groups' : run.group;
@@ -103,22 +107,34 @@ function RunSource({ run }: { run: TaxonomyRun }) {
   );
 }
 
-function ChangeState({ state, fromNeon }: {
-  state?: Record<string, unknown> | null; fromNeon: boolean;
+function historyFieldValue(state: Change['before'], key: string, fromNeon: boolean): string | null {
+  if (fromNeon && key === 'name') return neonScientificName(state);
+  const value = state?.[key];
+  if (fromNeon && key === 'author') return neonAuthorship(value);
+  return value == null ? null : String(value);
+}
+
+function changedNeonFields(change: Change) {
+  return neonHistoryFields.filter(([key]) => (
+    historyFieldValue(change.before, key, true) !== historyFieldValue(change.after, key, true)
+  ));
+}
+
+function ChangeState({ state, fromNeon, changedFields }: {
+  state?: Record<string, unknown> | null; fromNeon: boolean; changedFields?: HistoryField[];
 }) {
-  if (!state) return null;
-  return Object.entries(CHANGE_FIELDS).map(([key, label]) => {
-    if (fromNeon && (key === 'verbatimName' || key === 'status')) return null;
+  if (!state && !changedFields) return null;
+  const fields = changedFields ?? (fromNeon ? neonHistoryFields : historyFields);
+  return fields.map(([key, label]) => {
     const isScientificName = fromNeon && key === 'name';
-    const value = isScientificName ? neonScientificName(state) : state[key];
-    if (isScientificName ? value === null : !(key in state)) return null;
-    let displayValue = value === null ? 'None' : String(value);
-    if (fromNeon && key === 'author') displayValue = neonAuthorship(value) ?? 'NULL';
+    const value = historyFieldValue(state, key, fromNeon);
+    if (!changedFields && (isScientificName ? value === null : !state || !(key in state))) return null;
+    const emptyValue = fromNeon && key === 'author' ? 'NULL' : 'None';
     return (
       <div key={key}>
         {isScientificName ? 'Scientific name' : label}
         {' '}
-        <strong>{displayValue}</strong>
+        <strong>{value ?? emptyValue}</strong>
       </div>
     );
   });
@@ -394,6 +410,8 @@ export default function TaxonomyEditorHistory({
                         {details.changes.map((change) => {
                           const fromNeon = details.kind === 'neon';
                           const reason = fromNeon && change.reason === 'Taxon group filled.' ? null : change.reason;
+                          const changedFields = fromNeon && change.outcome === 'updated' ? changedNeonFields(change) : undefined;
+                          const noNameChange = changedFields?.length === 0;
                           return (
                             <tr key={change.id}>
                               <td>
@@ -412,14 +430,14 @@ export default function TaxonomyEditorHistory({
                                 )}
                               </td>
                               <td>
-                                {change.outcome}
+                                {noNameChange ? 'No name change' : change.outcome}
                                 {reason && <div className={styles.muted}>{reason}</div>}
                               </td>
                               <td>
-                                <ChangeState state={change.before} fromNeon={fromNeon} />
+                                {noNameChange ? '—' : <ChangeState state={change.before} fromNeon={fromNeon} changedFields={changedFields} />}
                               </td>
                               <td>
-                                <ChangeState state={change.after} fromNeon={fromNeon} />
+                                {noNameChange ? '—' : <ChangeState state={change.after} fromNeon={fromNeon} changedFields={changedFields} />}
                               </td>
                             </tr>
                           );

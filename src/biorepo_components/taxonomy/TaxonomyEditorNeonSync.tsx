@@ -90,6 +90,7 @@ interface NeonSyncChangePage {
 
 const changePageSize = 40;
 const reviewOutcomes = new Set(['unmatched', 'ambiguous', 'blocked']);
+const neonApiFields = ['taxonTypeCode', 'scientificname', 'offset', 'limit', 'verbose'];
 const auditFields = [
   ['taxonGroup', 'Taxon group'],
   ['name', 'Scientific name'],
@@ -101,10 +102,11 @@ const auditFields = [
 function snapshotValue(snapshot: NeonSyncSnapshot | null | undefined, field: keyof NeonSyncSnapshot) {
   if (field === 'name') return neonScientificName(snapshot);
   if (field === 'author') return neonAuthorship(snapshot?.author);
-  return snapshot?.[field] ?? null;
+  const value = snapshot?.[field];
+  return value == null ? null : String(value);
 }
 
-function auditValue(value: string | number | null) {
+function auditValue(value: string | null) {
   if (value === null) return <span className={styles.muted}>NULL</span>;
   return value === '' ? <span className={styles.muted}>Empty</span> : value;
 }
@@ -113,8 +115,20 @@ function groupName(group: string) {
   return group.replaceAll('_', ' ');
 }
 
-function ApiLink({ url, children }: { url: string; children?: React.ReactNode }) {
-  return <a href={url} target="_blank" rel="noreferrer">{children ?? url}</a>;
+function ApiLink({ apiUrl, url, children }: { apiUrl?: string; url: string; children?: React.ReactNode }) {
+  let href = url;
+  if (apiUrl) {
+    const upstream = new URL(url, window.location.href);
+    const proxy = new URL(apiUrl, window.location.href);
+    proxy.search = '';
+    proxy.searchParams.set('action', 'neon-taxonomy');
+    for (const field of neonApiFields) {
+      const value = upstream.searchParams.get(field);
+      if (value !== null) proxy.searchParams.set(field, value);
+    }
+    href = proxy.pathname + proxy.search;
+  }
+  return <a href={href} target="_blank" rel="noreferrer">{children ?? url}</a>;
 }
 
 function TaxonLink({ tid, name, onOpenTaxon }: {
@@ -137,11 +151,10 @@ function TaxonLink({ tid, name, onOpenTaxon }: {
   );
 }
 
-function ChangeRow({ change, onOpenTaxon }: {
-  change: NeonSyncChange; onOpenTaxon?: (tid: number) => void;
+function ChangeRow({ apiUrl, change, onOpenTaxon }: {
+  apiUrl: string; change: NeonSyncChange; onOpenTaxon?: (tid: number) => void;
 }) {
   const needsReview = reviewOutcomes.has(change.outcome);
-  const result = needsReview ? 'Needs review' : change.outcome === 'added' ? 'Added' : 'Updated';
   const neonName = change.scientificName || neonScientificName(change.after);
   const assemblyName = change.tid && (change.assemblyName || change.after?.name || change.before?.name);
   const name = assemblyName || neonName || change.name || change.taxonCode || 'Unnamed NEON record';
@@ -150,12 +163,16 @@ function ChangeRow({ change, onOpenTaxon }: {
     const after = snapshotValue(change.after, field);
     return before === after ? [] : [{ field, label, before, after }];
   });
+  let result = 'Updated';
+  if (needsReview) result = 'Needs review';
+  else if (change.outcome === 'added') result = 'Added';
+  else if (change.outcome === 'updated' && audit.length === 0) result = 'No name change';
   return (
     <li className={styles.change}>
       <div className={styles.changeName}>
         {change.tid ? <TaxonLink tid={change.tid} name={name} onOpenTaxon={onOpenTaxon} /> : <strong>{name}</strong>}
         {change.taxonCode && change.taxonCode !== name && <span className={styles.muted}>{change.taxonCode}</span>}
-        {change.apiUrl && <ApiLink url={change.apiUrl}>NEON API</ApiLink>}
+        {change.apiUrl && <ApiLink apiUrl={apiUrl} url={change.apiUrl}>NEON API</ApiLink>}
       </div>
       <div className={styles.muted}>
         <span className={needsReview ? styles.review : undefined}>{result}</span>
@@ -234,7 +251,7 @@ function RunChanges({ apiUrl, runId, onOpenTaxon }: {
     <>
       {changes.length > 0 ? (
         <ul className={styles.changes} aria-label="Sync changes" role="list">
-          {changes.map((change) => <ChangeRow key={change.id} change={change} onOpenTaxon={onOpenTaxon} />)}
+          {changes.map((change) => <ChangeRow key={change.id} apiUrl={apiUrl} change={change} onOpenTaxon={onOpenTaxon} />)}
         </ul>
       ) : <p className={styles.muted}>No names were added, updated, or flagged for review.</p>}
       {(offset > 0 || hasNext) && (
@@ -341,7 +358,7 @@ export default function TaxonomyEditorNeonSync({
             <>
               <dl className={styles.sourceDetails}>
                 <dt>API URL</dt>
-                <dd><ApiLink url={source.endpoint} /></dd>
+                <dd><ApiLink apiUrl={apiUrl} url={source.endpoint} /></dd>
               </dl>
               <div className={styles.syncDates}>
                 <table className={styles.syncDatesTable}>
@@ -355,7 +372,7 @@ export default function TaxonomyEditorNeonSync({
                       const url = source.groupUrls?.[item];
                       return (
                         <tr key={item}>
-                          <th scope="row">{url ? <ApiLink url={url}>{name}</ApiLink> : name}</th>
+                          <th scope="row">{url ? <ApiLink apiUrl={apiUrl} url={url}>{name}</ApiLink> : name}</th>
                           <td>
                             {lastSyncedAt
                               ? <time dateTime={lastSyncedAt}>{formatSyncDateTime(lastSyncedAt)}</time>
@@ -404,7 +421,7 @@ export default function TaxonomyEditorNeonSync({
                 <ol className={styles.requests}>
                   {requests.map((request, index) => (
                     <li key={`${request.url}:${index}`}>
-                      <ApiLink url={request.url} />
+                      <ApiLink apiUrl={apiUrl} url={request.url} />
                       {request.received !== undefined && (
                         <span className={styles.muted}>
                           {' · '}{request.received.toLocaleString()} records received
