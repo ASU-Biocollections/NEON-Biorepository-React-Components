@@ -8,6 +8,7 @@ import type { Page, SourceDataset } from './TaxonomyEditorApi';
 interface DatasetPickerProps {
   apiUrl: string;
   dataset?: SourceDataset;
+  disablePortal?: boolean;
   onSelect: (dataset: SourceDataset) => void;
   onClear: () => void;
 }
@@ -25,7 +26,7 @@ function datasetLabel({ label, datasetKey, version }: SourceDataset) {
 }
 
 export default function TaxonomyEditorDatasetPicker({
-  apiUrl, dataset, onSelect, onClear,
+  apiUrl, dataset, disablePortal, onSelect, onClear,
 }: DatasetPickerProps) {
   const [query, setQuery] = useState<string | null>(null);
   const [result, setResult] = useState<DatasetSearchResult>();
@@ -60,6 +61,7 @@ export default function TaxonomyEditorDatasetPicker({
     <Autocomplete
       fullWidth
       size="small"
+      disablePortal={disablePortal}
       openOnFocus
       autoHighlight
       options={searchResult?.items ?? []}

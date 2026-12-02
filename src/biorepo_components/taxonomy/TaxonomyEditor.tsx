@@ -25,7 +25,9 @@ import {
   RemapDialog,
 } from './TaxonomyEditorDialogs';
 import TaxonomyEditorColReleases from './TaxonomyEditorColReleases';
-import TaxonomyEditorNeonNames from './TaxonomyEditorNeonNames';
+import TaxonomyEditorMappingDialog from './TaxonomyEditorMappingDialog';
+import TaxonomyEditorNeonSync from './TaxonomyEditorNeonSync';
+import type { NeonSyncActivity } from './TaxonomyEditorNeonSync';
 import TaxonomyEditorHistory, { runLabel } from './TaxonomyEditorHistory';
 import type { TaxonomyRun } from './TaxonomyEditorHistory';
 import TaxonomyEditorTree, { TaxonName } from './TaxonomyEditorTree';
@@ -45,12 +47,18 @@ interface EditorProps {
 type Tab = (typeof tabs)[number];
 type AssemblyMode = 'modify' | 'sectors';
 type Dialog
-  = 'add-root' | 'add-child' | 'edit' | 'move' | 'accepted-links' | 'unplace' | 'remap';
+  = 'add-root' | 'add-child' | 'edit' | 'move' | 'accepted-links' | 'unplace' | 'remap' | 'map';
 type TaxonomyUpdate = { kind: 'refresh'; rootTid: number; datasetKey?: string | null }
+  | { kind: 'map'; rootTid: number; datasetKey?: string | null; sourceRootId?: string | null }
   | { kind: 'neon'; group: string };
+const updateActions = { refresh: 'refresh', map: 'map-unplaced', neon: 'import-neon' } as const;
 
 function titleForSector(sector: Sector) {
   return sector.rootName || (sector.rootTid ? `Taxon ${sector.rootTid}` : 'Backbone');
+}
+
+function neonCounts({ processed, changed, unresolved }: Pick<TaxonomyRun, 'processed' | 'changed' | 'unresolved'>) {
+  return `${(processed ?? 0).toLocaleString()} checked, ${(changed ?? 0).toLocaleString()} added or updated, ${(unresolved ?? 0).toLocaleString()} need review.`;
 }
 
 function EditorMessage({ message, role, onDismiss }: {
@@ -74,7 +82,6 @@ function EditorMessage({ message, role, onDismiss }: {
 }
 
 export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorProps) {
-  const groupId = useId();
   const syncFormId = useId();
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<Tab>('Assembly');
@@ -88,12 +95,14 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [sectorToRemove, setSectorToRemove] = useState<Sector>();
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
   const [running, setRunning] = useState<TaxonomyRun>();
+  const [neonActivity, setNeonActivity] = useState<NeonSyncActivity>();
   const stopAfterBatch = useRef(false);
   const selectedId = useRef<number | null>(null);
   const [group, setGroup] = useState(allGroups);
   const [neonGroups, setNeonGroups] = useState<string[]>();
   const [neonGroupsError, setNeonGroupsError] = useState('');
   const [pendingPlacement, setPendingPlacement] = useState<BiorepoTaxon>();
+  const [mappingStep, setMappingStep] = useState<'catalogue' | 'manual'>('catalogue');
   const [revision, setRevision] = useState(0);
   const [navigationVersion, setNavigationVersion] = useState(0);
   const [version, setVersion] = useState<number>();
@@ -265,31 +274,59 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     if (!updates.length) return;
     mutate(async () => {
       stopAfterBatch.current = false;
+      const isNeon = updates[0].kind === 'neon';
       let run: TaxonomyRun | undefined;
       let batchRunId = runId;
       let complete = 0;
+      let processed = 0;
       let changed = 0;
       let unresolved = 0;
+      let groupHistory: string[] = [];
       try {
         if (backbone) await writeSource(0, backbone);
         for (const update of updates) {
-          const action = update.kind === 'neon' ? 'import-neon' : 'refresh';
+          const action = updateActions[update.kind];
           const fields = update.kind === 'neon' ? { group: update.group }
-            : { rootTid: update.rootTid, datasetKey: update.datasetKey ?? undefined };
+            : {
+              rootTid: update.rootTid,
+              datasetKey: update.datasetKey ?? undefined,
+              sourceRootId: update.kind === 'map' ? update.sourceRootId ?? undefined : undefined,
+            };
+          const neonGroup = update.kind === 'neon' ? update.group.replaceAll('_', ' ') : undefined;
+          if (neonGroup) {
+            setNeonActivity({
+              running: true,
+              message: batchRunId ? `Resuming ${neonGroup} sync…` : `Contacting NEON for ${neonGroup} names…`,
+              history: groupHistory,
+            });
+          }
           do {
             // Each request advances the run created by the previous request.
             // eslint-disable-next-line no-await-in-loop
             run = await write<TaxonomyRun>(apiUrl, csrfToken, action, { ...fields, runId: batchRunId });
             batchRunId = run.runId;
             setRunning(run);
+            if (neonGroup && run.status === 'running') {
+              setNeonActivity({
+                running: true,
+                pausing: stopAfterBatch.current,
+                message: stopAfterBatch.current ? 'Pausing after the current batch…' : `Checking ${neonGroup} names…`,
+                detail: neonCounts(run),
+                history: groupHistory,
+              });
+            }
             if (run.status === 'running' && !stopAfterBatch.current) {
               // eslint-disable-next-line no-await-in-loop
               await new Promise<void>((resolve) => { setTimeout(resolve, 200); });
             }
           } while (run.status === 'running' && !stopAfterBatch.current);
+          processed += run.processed ?? 0;
           changed += run.changed ?? 0;
           unresolved += run.unresolved ?? 0;
-          if (run.status === 'complete') complete++;
+          if (run.status === 'complete') {
+            complete++;
+            if (neonGroup) groupHistory = [...groupHistory, `${neonGroup} complete. ${neonCounts(run)}`];
+          }
           if (run.status !== 'complete' || stopAfterBatch.current) {
             break;
           }
@@ -297,13 +334,26 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         }
 
         const counts = `${changed} changed, ${unresolved} unresolved`;
-        if (run?.status === 'running') {
-          setNotice('Update paused. Resume this run from History.');
-        } else if (updates.length > 1) {
-          setNotice(`NEON sync finished for ${complete} of ${updates.length} groups. ${counts}.`);
-        } else if (run) {
-          setNotice(`${runLabel(run)} ${run.status}. ${counts}.`);
+        if (run) {
+          const message = run.status === 'running' ? 'Update paused. Resume this run from History.'
+            : updates.length > 1 ? `NEON sync finished for ${complete} of ${updates.length} groups.`
+              : `${runLabel(run)} ${run.status}.`;
+          if (isNeon) {
+            setNeonActivity({
+              running: false, message, detail: neonCounts({ processed, changed, unresolved }), history: groupHistory,
+            });
+          }
+          if (!isNeon || tab !== 'NEON Sync') {
+            setNotice(run.status === 'running' ? message : `${message} ${counts}.`);
+          }
         }
+      } catch (err) {
+        if (isNeon) {
+          setNeonActivity({
+            running: false, message: 'NEON sync stopped.', detail: messageFor(err), history: groupHistory,
+          });
+        }
+        throw err;
       } finally {
         setRunning(undefined);
         refreshView();
@@ -313,6 +363,29 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         }
       }
     });
+  }
+
+  function pauseUpdate() {
+    stopAfterBatch.current = true;
+    if (neonActivity?.running) {
+      setNeonActivity({ ...neonActivity, message: 'Pausing after the current batch…', pausing: true });
+    } else {
+      setNotice('Pausing after the current batch.');
+    }
+  }
+
+  function resumeUpdate(run: TaxonomyRun) {
+    if (run.kind === 'neon' && run.group) {
+      runUpdates([{ kind: 'neon', group: run.group }], { runId: run.runId });
+    } else if (run.kind === 'map') {
+      runUpdates([{
+        kind: 'map', rootTid: run.rootTid ?? 0, datasetKey: run.datasetKey, sourceRootId: run.sourceRootId,
+      }], { runId: run.runId });
+    } else if (run.kind === 'refresh') {
+      runUpdates([{
+        kind: 'refresh', rootTid: run.rootTid ?? 0, datasetKey: run.datasetKey,
+      }], { runId: run.runId });
+    }
   }
 
   function cancelRun(run: TaxonomyRun) {
@@ -392,6 +465,19 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               >
                 Add sectors
               </button>
+              <button
+                type="button"
+                className={styles.button}
+                disabled={busy}
+                onClick={() => {
+                  setMappingStep('catalogue');
+                  setNotice('');
+                  setError('');
+                  setDialog('map');
+                }}
+              >
+                Map unmatched names
+              </button>
             </>
           )}
           {tab === 'Sectors' && (
@@ -464,7 +550,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       {notice && (
         <EditorMessage message={notice} role="status" onDismiss={() => setNotice('')} />
       )}
-      {running && (
+      {running && !(running.kind === 'neon' && tab === 'NEON Sync')
+        && !(running.kind === 'map' && dialog === 'map') && (
         <div className={styles.notice}>
           <div className={styles.actions}>
             <span role="status">
@@ -478,10 +565,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
             <button
               type="button"
               className={styles.button}
-              onClick={() => {
-                stopAfterBatch.current = true;
-                setNotice('Pausing after the current batch.');
-              }}
+              onClick={pauseUpdate}
             >
               Pause
             </button>
@@ -776,49 +860,22 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       )}
 
       {tab === 'NEON Sync' && (
-        <div className={`${styles.workspace} ${styles.neonWorkspace}`}>
-          <section className={styles.panel} aria-label="Import NEON taxon names">
-            <div className={styles.sectionHeading}>
-              <h2 className={styles.panelTitle}>Sync NEON taxon names</h2>
-            </div>
-            <form
-              id={syncFormId}
-              className={styles.panelBody}
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (backendGroups?.length) {
-                  runUpdates(backendGroups.map((item) => ({ kind: 'neon', group: item })), { openHistory: false });
-                }
-              }}
-            >
-              <p>Import new scientific names from NEON for placement in the Biorepository tree.</p>
-              {neonGroupsError && <p className={styles.error} role="alert">{neonGroupsError}</p>}
-              <label className={styles.field} htmlFor={groupId}>
-                Taxon group
-                <select
-                  id={groupId}
-                  value={group}
-                  onChange={(event) => setGroup(event.target.value)}
-                  required
-                  disabled={busy || !neonGroups?.length}
-                >
-                  <option value={allGroups}>All taxon groups</option>
-                  {neonGroups?.map((item) => (
-                    <option key={item} value={item}>
-                      {item.replaceAll('_', ' ')}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </form>
-          </section>
-          <TaxonomyEditorNeonNames
-            apiUrl={apiUrl}
-            revision={revision}
-            busy={busy}
-            onPlace={setPendingPlacement}
-          />
-        </div>
+        <TaxonomyEditorNeonSync
+          formId={syncFormId}
+          group={group}
+          allGroupsValue={allGroups}
+          groups={neonGroups}
+          groupsError={neonGroupsError}
+          busy={busy}
+          onGroupChange={setGroup}
+          onSync={() => {
+            if (backendGroups?.length) {
+              runUpdates(backendGroups.map((item) => ({ kind: 'neon', group: item })), { openHistory: false });
+            }
+          }}
+          activity={neonActivity}
+          onPause={pauseUpdate}
+        />
       )}
 
       {tab === 'Sources' && (
@@ -850,11 +907,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           onSelect={setSelectedRunId}
           busy={busy}
           onOpenTaxon={showTaxonInAssembly}
-          onResume={(run) => (run.kind === 'neon' && run.group
-            ? runUpdates([{ kind: 'neon', group: run.group }], { runId: run.runId })
-            : runUpdates([{
-              kind: 'refresh', rootTid: run.rootTid ?? 0, datasetKey: run.datasetKey,
-            }], { runId: run.runId }))}
+          onResume={resumeUpdate}
           onCancel={(run) => cancelRun(run)}
         />
       )}
@@ -896,16 +949,45 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           }}
         />
       )}
+      {dialog === 'map' && (
+        <TaxonomyEditorMappingDialog
+          apiUrl={apiUrl}
+          revision={revision}
+          busy={busy}
+          initialStep={mappingStep}
+          notice={notice}
+          error={error}
+          onDismissNotice={() => setNotice('')}
+          onDismissError={() => setError('')}
+          onClose={() => setDialog(null)}
+          onPlace={(taxon) => {
+            setDialog(null);
+            setPendingPlacement(taxon);
+          }}
+          onApply={({ datasetKey, rootTid, sourceRootId }) => runUpdates(
+            [{ kind: 'map', rootTid: rootTid ?? 0, datasetKey, sourceRootId }], { openHistory: false },
+          )}
+          onPause={running?.kind === 'map' ? pauseUpdate : undefined}
+          progress={running?.kind === 'map'
+            ? `${(running.processed ?? 0).toLocaleString()} unmatched names checked.` : undefined}
+        />
+      )}
       {pendingPlacement && (
         <EditTaxonDialog
           apiUrl={apiUrl}
           csrfToken={csrfToken}
           taxon={pendingPlacement}
           placing
-          onClose={() => setPendingPlacement(undefined)}
+          onClose={() => {
+            setPendingPlacement(undefined);
+            setMappingStep('manual');
+            setDialog('map');
+          }}
           onSaved={() => {
             setPendingPlacement(undefined);
             setNotice('NEON name placed in the taxonomy.');
+            setMappingStep('manual');
+            setDialog('map');
             refreshView();
           }}
         />

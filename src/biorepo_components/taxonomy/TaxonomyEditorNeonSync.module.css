@@ -1,0 +1,55 @@
+.sync { padding-block: 6px 12px; }
+
+.form, .activity { display: grid; gap: 7px; }
+
+.field {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 14px;
+  gap: 4px 12px;
+}
+
+.field label { font-weight: 600; }
+.sync .form select { min-height: 32px; width: min(100%, 16rem); }
+.sync .form .error { color: #812419; margin: 0; }
+
+.activity {
+  border-block-start: 1px solid var(--tax-border);
+  font-size: 14px;
+  margin-block-start: 16px;
+  padding-block-start: 9px;
+}
+
+.sync .activity .title { color: var(--tax-text); font: inherit; font-size: 13px; font-weight: 600; margin: 0; }
+.activityRow { align-items: start; display: flex; flex-wrap: wrap; gap: 6px 12px; }
+.status { align-items: flex-start; display: flex; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
+.muted, .history { color: var(--tax-muted); }
+.activity .pause { min-height: 26px; padding: 2px 8px; }
+
+.sync .history {
+  display: grid;
+  gap: 3px;
+  list-style: disc;
+  margin: 0;
+  overflow-wrap: anywhere;
+  padding-inline-start: 20px;
+}
+
+.sync .activity ul.history > li { color: inherit; font: inherit; }
+
+.spinner {
+  animation: spin 800ms linear infinite;
+  border: 2px solid var(--tax-border);
+  border-block-start-color: var(--tax-primary);
+  border-radius: 50%;
+  flex: 0 0 15px;
+  height: 15px;
+  margin-block-start: calc((1lh - 15px) / 2);
+}
+
+@keyframes spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner { animation: none; }
+}

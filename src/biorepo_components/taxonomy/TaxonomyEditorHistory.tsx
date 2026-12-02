@@ -8,7 +8,7 @@ import styles from './TaxonomyEditor.module.css';
 export interface TaxonomyRun {
   id: number;
   runId: number;
-  kind: 'refresh' | 'neon' | 'edit' | 'remap' | 'source';
+  kind: 'refresh' | 'neon' | 'map' | 'edit' | 'remap' | 'source';
   status: 'running' | 'complete' | 'cancelled' | 'stale' | 'failed';
   rootTid?: number | null;
   datasetKey?: string | null;
@@ -72,6 +72,7 @@ const CHANGE_FIELDS = {
 
 export function runLabel(run: TaxonomyRun) {
   if (run.kind === 'neon') return `NEON import${run.group ? ` · ${run.group}` : ''}`;
+  if (run.kind === 'map') return 'Unmatched-name mapping';
   if (run.kind === 'edit') return 'Manual taxon edit';
   if (run.kind === 'remap') return 'Specimen remap';
   if (run.kind === 'source') {
@@ -285,7 +286,7 @@ export default function TaxonomyEditorHistory({
                           >
                             Changes
                           </button>
-                          {run.status === 'running' && (run.kind === 'refresh' || run.kind === 'neon') && (
+                          {run.status === 'running' && ['refresh', 'neon', 'map'].includes(run.kind) && (
                             <>
                               <button
                                 type="button"
