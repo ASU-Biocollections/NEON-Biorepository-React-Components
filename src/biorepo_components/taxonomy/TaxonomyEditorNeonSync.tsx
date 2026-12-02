@@ -285,12 +285,12 @@ function RunDisclosure({ apiUrl, run, onOpenTaxon }: {
 }
 
 const syncDateTime = new Intl.DateTimeFormat(undefined, {
-  dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
+  dateStyle: 'medium', timeStyle: 'short',
 });
 
 function formatSyncDateTime(value: string) {
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? value : `${syncDateTime.format(date)} UTC`;
+  return Number.isNaN(date.getTime()) ? value : syncDateTime.format(date);
 }
 
 export default function TaxonomyEditorNeonSync({
@@ -301,7 +301,6 @@ export default function TaxonomyEditorNeonSync({
   const sourceTitleId = useId();
   const activityTitleId = useId();
   const canSync = !busy && Boolean(groups?.length);
-  const groupUrls = Object.entries(source?.groupUrls ?? {});
   const requestsByGroup = new Map<string, NeonSyncRequest[]>();
   for (const request of activity?.requests ?? []) {
     const groupRequests = requestsByGroup.get(request.group);
@@ -347,34 +346,28 @@ export default function TaxonomyEditorNeonSync({
               <dl className={styles.sourceDetails}>
                 <dt>API URL</dt>
                 <dd><ApiLink url={source.endpoint} /></dd>
-                {groupUrls.length > 0 && (
-                  <>
-                    <dt>Taxon group APIs</dt>
-                    <dd>
-                      <ul className={styles.groupLinks} aria-label="NEON API links by taxon group" role="list">
-                        {groupUrls.map(([item, url]) => <li key={item}><ApiLink url={url}>{groupName(item)}</ApiLink></li>)}
-                      </ul>
-                    </dd>
-                  </>
-                )}
               </dl>
               <div className={styles.syncDates}>
                 <table className={styles.syncDatesTable}>
-                  <caption>Last synced by taxon group</caption>
+                  <caption>Last Synced</caption>
                   <thead>
-                    <tr><th scope="col">Taxon group</th><th scope="col">Last synced</th></tr>
+                    <tr><th scope="col">Taxon group</th><th scope="col">Date and time</th></tr>
                   </thead>
                   <tbody>
-                    {Object.entries(source.groups).map(([item, { lastSyncedAt }]) => (
-                      <tr key={item}>
-                        <th scope="row">{groupName(item)}</th>
-                        <td>
-                          {lastSyncedAt
-                            ? <time dateTime={lastSyncedAt}>{formatSyncDateTime(lastSyncedAt)}</time>
-                            : <span className={styles.muted}>Never synced</span>}
-                        </td>
-                      </tr>
-                    ))}
+                    {Object.entries(source.groups).map(([item, { lastSyncedAt }]) => {
+                      const name = groupName(item);
+                      const url = source.groupUrls?.[item];
+                      return (
+                        <tr key={item}>
+                          <th scope="row">{url ? <ApiLink url={url}>{name}</ApiLink> : name}</th>
+                          <td>
+                            {lastSyncedAt
+                              ? <time dateTime={lastSyncedAt}>{formatSyncDateTime(lastSyncedAt)}</time>
+                              : <span className={styles.muted}>Never synced</span>}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>

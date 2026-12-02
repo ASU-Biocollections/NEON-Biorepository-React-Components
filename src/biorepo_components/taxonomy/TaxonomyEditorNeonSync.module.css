@@ -82,19 +82,10 @@
 .disclosure > summary { cursor: pointer; width: fit-content; }
 .disclosure > summary:focus-visible { outline: 2px solid var(--tax-primary); outline-offset: 2px; }
 
-.sync :is(.groupLinks, .requests, .changes) { margin: 5px 0; overflow-wrap: anywhere; }
-.sync .groupLinks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
+.sync :is(.requests, .changes) { margin: 5px 0; overflow-wrap: anywhere; }
 .sync .requests { padding-inline-start: 24px; }
 .sync .changes { list-style: none; padding-inline-start: 16px; }
-.sync .source ul.groupLinks > li, .sync .activity .disclosure :is(ol, ul) > li { color: inherit; font: inherit; }
+.sync .activity .disclosure :is(ol, ul) > li { color: inherit; font: inherit; }
 
 .change { border-block-start: 1px solid var(--tax-border); padding-block: 5px; }
 .changeName { align-items: baseline; display: flex; flex-wrap: wrap; font-weight: 600; gap: 2px 8px; }
