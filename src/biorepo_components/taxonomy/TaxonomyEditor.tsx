@@ -26,6 +26,8 @@ import {
 } from './TaxonomyEditorDialogs';
 import TaxonomyEditorColReleases from './TaxonomyEditorColReleases';
 import TaxonomyEditorMappingDialog from './TaxonomyEditorMappingDialog';
+import TaxonomyEditorNeonAssignmentDialog from './TaxonomyEditorNeonAssignmentDialog';
+import type { NeonMappingTarget } from './TaxonomyEditorNeonAssignmentDialog';
 import TaxonomyEditorNeonSync from './TaxonomyEditorNeonSync';
 import type {
   NeonSyncActivity, NeonSyncRequest, NeonSyncRun, NeonSyncSource,
@@ -99,6 +101,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
   const [running, setRunning] = useState<TaxonomyRun>();
   const [neonActivity, setNeonActivity] = useState<NeonSyncActivity>();
+  const [neonAssignment, setNeonAssignment] = useState<NeonMappingTarget>();
   const stopAfterBatch = useRef(false);
   const selectedId = useRef<number | null>(null);
   const [group, setGroup] = useState(allGroups);
@@ -855,6 +858,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       {tab === 'NEON Sync' && (
         <TaxonomyEditorNeonSync
           apiUrl={apiUrl}
+          revision={revision}
           formId={syncFormId}
           group={group}
           allGroupsValue={allGroups}
@@ -871,6 +875,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           activity={neonActivity}
           onPause={pauseUpdate}
           onOpenTaxon={showTaxonInAssembly}
+          onMapNeonName={setNeonAssignment}
         />
       )}
 
@@ -903,8 +908,24 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           onSelect={setSelectedRunId}
           busy={busy}
           onOpenTaxon={showTaxonInAssembly}
+          onMapNeonName={setNeonAssignment}
           onResume={resumeUpdate}
           onCancel={(run) => cancelRun(run)}
+        />
+      )}
+
+      {neonAssignment && (
+        <TaxonomyEditorNeonAssignmentDialog
+          apiUrl={apiUrl}
+          csrfToken={csrfToken}
+          target={neonAssignment}
+          onClose={() => setNeonAssignment(undefined)}
+          onAssigned={({ name }) => {
+            setNeonAssignment(undefined);
+            setError('');
+            setNotice(`NEON name linked to ${name}.`);
+            refreshView();
+          }}
         />
       )}
 

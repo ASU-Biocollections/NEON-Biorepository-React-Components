@@ -4,6 +4,7 @@ import React, { useEffect, useId, useState } from 'react';
 import {
   messageFor, neonAuthorship, neonScientificName, read,
 } from './TaxonomyEditorApi';
+import type { NeonMapping, NeonMappingTarget } from './TaxonomyEditorNeonAssignmentDialog';
 import editorStyles from './TaxonomyEditor.module.css';
 import styles from './TaxonomyEditorNeonSync.module.css';
 
@@ -56,7 +57,9 @@ interface NeonSyncProps {
   activity?: NeonSyncActivity;
   onPause?: () => void;
   apiUrl?: string;
+  revision?: number;
   onOpenTaxon?: (tid: number) => void;
+  onMapNeonName?: (target: NeonMappingTarget) => void;
 }
 
 interface NeonSyncChange {
@@ -69,6 +72,7 @@ interface NeonSyncChange {
   assemblyName?: string | null;
   taxonCode?: string | null;
   neonUpdateDate?: string | null;
+  neonMapping?: NeonMapping;
   apiUrl?: string | null;
   before?: NeonSyncSnapshot | null;
   after?: NeonSyncSnapshot | null;
@@ -157,12 +161,20 @@ function TaxonLink({ tid, name, onOpenTaxon }: {
   );
 }
 
-function ChangeRow({ apiUrl, change, onOpenTaxon }: {
-  apiUrl: string; change: NeonSyncChange; onOpenTaxon?: (tid: number) => void;
+interface ChangeActions {
+  busy: boolean;
+  onOpenTaxon?: (tid: number) => void;
+  onMapNeonName?: (target: NeonMappingTarget) => void;
+}
+
+function ChangeRow({ apiUrl, change, busy, onOpenTaxon, onMapNeonName }: ChangeActions & {
+  apiUrl: string; change: NeonSyncChange;
 }) {
   const needsReview = reviewOutcomes.has(change.outcome);
   const neonName = change.scientificName || neonScientificName(change.after);
-  const assemblyName = change.tid && (change.assemblyName || change.after?.name || change.before?.name);
+  const mapping = change.neonMapping;
+  const tid = mapping ? mapping.tid : change.tid;
+  const assemblyName = tid && (change.assemblyName || change.after?.name || change.before?.name);
   const name = assemblyName || neonName || change.name || change.taxonCode || 'Unnamed NEON record';
   const audit = needsReview ? [] : auditFields.flatMap(([field, label]) => {
     const before = snapshotValue(change.before, field);
@@ -176,9 +188,20 @@ function ChangeRow({ apiUrl, change, onOpenTaxon }: {
   return (
     <li className={styles.change}>
       <div className={styles.changeName}>
-        {change.tid ? <TaxonLink tid={change.tid} name={name} onOpenTaxon={onOpenTaxon} /> : <strong>{name}</strong>}
+        {tid ? <TaxonLink tid={tid} name={name} onOpenTaxon={onOpenTaxon} /> : <strong>{name}</strong>}
         {change.taxonCode && change.taxonCode !== name && <span className={styles.muted}>{change.taxonCode}</span>}
+        {mapping?.tid && <span className={styles.muted}>Taxon ID {mapping.tid}</span>}
         {change.apiUrl && <ApiLink apiUrl={apiUrl} url={change.apiUrl}>NEON API</ApiLink>}
+        {mapping?.tid === null && onMapNeonName && (
+          <button
+            type="button"
+            className={`${editorStyles.button} ${editorStyles.neonMapButton}`}
+            disabled={busy}
+            onClick={() => onMapNeonName({ ...mapping, name: neonName || change.name })}
+          >
+            Map name
+          </button>
+        )}
       </div>
       <div className={styles.muted}>
         <span className={needsReview ? styles.review : undefined}>{result}</span>
@@ -210,28 +233,28 @@ function ChangeRow({ apiUrl, change, onOpenTaxon }: {
   );
 }
 
-function RunChanges({ apiUrl, runId, onOpenTaxon }: {
-  apiUrl: string; runId: number; onOpenTaxon?: (tid: number) => void;
+function RunChanges({ apiUrl, runId, revision, ...actions }: ChangeActions & {
+  apiUrl: string; runId: number; revision: number;
 }) {
   const [offset, setOffset] = useState(0);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{
-    offset: number; attempt: number; data?: NeonSyncChangePage; error?: string;
+    offset: number; attempt: number; revision: number; data?: NeonSyncChangePage; error?: string;
   }>();
 
   useEffect(() => {
     const controller = new AbortController();
     read<NeonSyncChangePage>(apiUrl, 'run', { runId, offset, limit: changePageSize }, { signal: controller.signal })
       .then((data) => {
-        if (!controller.signal.aborted) setResult({ offset, attempt, data });
+        if (!controller.signal.aborted) setResult({ offset, attempt, revision, data });
       })
       .catch((error) => {
-        if (!controller.signal.aborted) setResult({ offset, attempt, error: messageFor(error) });
+        if (!controller.signal.aborted) setResult({ offset, attempt, revision, error: messageFor(error) });
       });
     return () => controller.abort();
-  }, [apiUrl, runId, offset, attempt]);
+  }, [apiUrl, runId, offset, attempt, revision]);
 
-  if (result?.offset !== offset || result.attempt !== attempt) {
+  if (result?.offset !== offset || result.attempt !== attempt || result.revision !== revision) {
     return <p className={styles.muted} role="status">Loading names…</p>;
   }
 
@@ -257,7 +280,7 @@ function RunChanges({ apiUrl, runId, onOpenTaxon }: {
     <>
       {changes.length > 0 ? (
         <ul className={styles.changes} aria-label="Sync changes" role="list">
-          {changes.map((change) => <ChangeRow key={change.id} apiUrl={apiUrl} change={change} onOpenTaxon={onOpenTaxon} />)}
+          {changes.map((change) => <ChangeRow key={change.id} apiUrl={apiUrl} change={change} {...actions} />)}
         </ul>
       ) : <p className={styles.muted}>No names were added, updated, or flagged for review.</p>}
       {(offset > 0 || hasNext) && (
@@ -287,8 +310,8 @@ function RunChanges({ apiUrl, runId, onOpenTaxon }: {
   );
 }
 
-function RunDisclosure({ apiUrl, run, onOpenTaxon }: {
-  apiUrl: string; run: NeonSyncRun; onOpenTaxon?: (tid: number) => void;
+function RunDisclosure({ apiUrl, run, revision, ...actions }: ChangeActions & {
+  apiUrl: string; run: NeonSyncRun; revision: number;
 }) {
   const [viewed, setViewed] = useState(false);
   return (
@@ -298,7 +321,7 @@ function RunDisclosure({ apiUrl, run, onOpenTaxon }: {
         {' · '}
         {(run.changed ?? 0).toLocaleString()} added or updated, {(run.unresolved ?? 0).toLocaleString()} need review
       </summary>
-      {viewed && <RunChanges apiUrl={apiUrl} runId={run.runId} onOpenTaxon={onOpenTaxon} />}
+      {viewed && <RunChanges apiUrl={apiUrl} runId={run.runId} revision={revision} {...actions} />}
     </details>
   );
 }
@@ -314,7 +337,7 @@ function formatSyncDateTime(value: string) {
 
 export default function TaxonomyEditorNeonSync({
   formId, group, allGroupsValue, groups, groupsError, busy, onGroupChange, onSync,
-  source, sourceError, activity, onPause, apiUrl, onOpenTaxon,
+  source, sourceError, activity, onPause, apiUrl, revision = 0, onOpenTaxon, onMapNeonName,
 }: NeonSyncProps) {
   const groupId = useId();
   const sourceTitleId = useId();
@@ -448,7 +471,10 @@ export default function TaxonomyEditorNeonSync({
                 key={run.runId}
                 apiUrl={apiUrl}
                 run={run}
+                revision={revision}
+                busy={busy}
                 onOpenTaxon={onOpenTaxon}
+                onMapNeonName={onMapNeonName}
               />
             ))}
           </div>

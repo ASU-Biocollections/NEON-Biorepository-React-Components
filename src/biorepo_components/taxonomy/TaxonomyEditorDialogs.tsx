@@ -64,16 +64,18 @@ interface PickerProps {
   value: LinkTarget | null;
   exclude?: number;
   filter?: (node: BiorepoTaxon) => boolean;
+  allowTaxonId?: boolean;
   disabled?: boolean;
   onSelect: (node: LinkTarget | null) => void;
 }
 
-function TaxonPicker({
+export function TaxonPicker({
   apiUrl,
   label,
   value,
   exclude,
   filter,
+  allowTaxonId,
   disabled,
   onSelect,
 }: PickerProps) {
@@ -82,19 +84,33 @@ function TaxonPicker({
   const [results, setResults] = useState<BiorepoTaxon[]>();
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const currentQuery = useRef('');
 
   async function search() {
-    if (!query.trim() || loading) return;
+    const text = query.trim();
+    if (!text || loading) return;
     setError('');
     setLoading(true);
     try {
-      const page = await readTaxa(apiUrl, 'search', { q: query.trim(), limit: 12 });
-      setResults(
-        page.items.filter((node) => node.tid !== exclude && (!filter || filter(node))),
-      );
+      let items: BiorepoTaxon[];
+      if (allowTaxonId && /^\d+$/.test(text)) {
+        const tid = Number(text);
+        if (!Number.isSafeInteger(tid) || tid <= 0) throw new Error('Enter a valid taxon ID.');
+        const taxon = await readTaxon(apiUrl, tid);
+        if (taxon.tid !== tid) throw new Error(`Taxon ID ${tid} was not found.`);
+        items = [taxon];
+      } else {
+        const page = await readTaxa(apiUrl, 'search', { q: text, limit: 12 });
+        items = page.items;
+      }
+      if (!allowTaxonId || currentQuery.current.trim() === text) {
+        setResults(items.filter((node) => node.tid !== exclude && (!filter || filter(node))));
+      }
     } catch (err) {
-      setResults(undefined);
-      setError(messageFor(err));
+      if (!allowTaxonId || currentQuery.current.trim() === text) {
+        setResults(undefined);
+        setError(messageFor(err));
+      }
     } finally {
       setLoading(false);
     }
@@ -105,7 +121,9 @@ function TaxonPicker({
       <label htmlFor={id}>{label}</label>
       {value && (
         <div className={styles.actions}>
-          <span className={styles.selectedName}>{value.name}</span>
+          <span className={styles.selectedName}>
+            {value.name}{allowTaxonId && ` · Taxon ID ${value.tid}`}
+          </span>
           <button
             type="button"
             className={styles.button}
@@ -120,10 +138,19 @@ function TaxonPicker({
         <input
           id={id}
           type="search"
-          placeholder="Find by scientific name"
+          placeholder={allowTaxonId ? 'Scientific name or taxon ID' : 'Find by scientific name'}
           value={query}
           disabled={disabled}
-          onChange={(event) => setQuery(event.target.value)}
+          onChange={(event) => {
+            const text = event.target.value;
+            currentQuery.current = text;
+            setQuery(text);
+            if (allowTaxonId) {
+              setError('');
+              setResults(undefined);
+              if (value) onSelect(null);
+            }
+          }}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();
@@ -157,10 +184,12 @@ function TaxonPicker({
                   onClick={() => {
                     onSelect({ tid: node.tid, name: node.name });
                     setResults(undefined);
+                    currentQuery.current = '';
                     setQuery('');
                   }}
                 >
                   <TaxonName node={node} />
+                  {allowTaxonId && <span className={styles.muted}>{` · Taxon ID ${node.tid}`}</span>}
                 </button>
               </li>
             ))}

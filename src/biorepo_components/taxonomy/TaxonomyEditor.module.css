@@ -269,6 +269,8 @@
   cursor: default;
   opacity: 0.57;
 }
+.neonMapButton { min-height: 26px; padding: 2px 8px; }
+.table td > .neonMapButton { display: block; margin-block-start: 5px; }
 
 @media (max-width: 760px) {
   .toolbar, .assemblyWorkspace { grid-template-columns: minmax(0, 1fr); }
