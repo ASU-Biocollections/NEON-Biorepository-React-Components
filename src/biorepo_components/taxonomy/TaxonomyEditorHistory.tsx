@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { hasRedundantNeonName, messageFor, read } from './TaxonomyEditorApi';
+import { messageFor, neonScientificName, read } from './TaxonomyEditorApi';
 import styles from './TaxonomyEditor.module.css';
 
 export interface TaxonomyRun {
@@ -101,16 +101,18 @@ function RunSource({ run }: { run: TaxonomyRun }) {
   );
 }
 
-function ChangeState({ state, omitVerbatimName }: {
-  state?: Record<string, unknown> | null; omitVerbatimName: boolean;
+function ChangeState({ state, fromNeon }: {
+  state?: Record<string, unknown> | null; fromNeon: boolean;
 }) {
   if (!state) return null;
   return Object.entries(CHANGE_FIELDS).map(([key, label]) => {
-    if (!(key in state) || (omitVerbatimName && key === 'verbatimName')) return null;
-    const value = state[key];
+    if (fromNeon && key === 'verbatimName') return null;
+    const isScientificName = fromNeon && key === 'name';
+    const value = isScientificName ? neonScientificName(state) : state[key];
+    if (isScientificName ? value === null : !(key in state)) return null;
     return (
       <div key={key}>
-        {label}
+        {isScientificName ? 'Scientific name' : label}
         {' '}
         <strong>{value === null ? 'None' : String(value)}</strong>
       </div>
@@ -411,10 +413,10 @@ export default function TaxonomyEditorHistory({
                                 )}
                               </td>
                               <td>
-                                <ChangeState state={change.before} omitVerbatimName={fromNeon && hasRedundantNeonName(change.before)} />
+                                <ChangeState state={change.before} fromNeon={fromNeon} />
                               </td>
                               <td>
-                                <ChangeState state={change.after} omitVerbatimName={fromNeon && hasRedundantNeonName(change.after)} />
+                                <ChangeState state={change.after} fromNeon={fromNeon} />
                               </td>
                             </tr>
                           );

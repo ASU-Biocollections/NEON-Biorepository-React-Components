@@ -42,9 +42,10 @@ type Params = Record<string, number | string | undefined | null>;
 
 type NeonNameSnapshot = { name?: unknown; verbatimName?: unknown };
 
-export function hasRedundantNeonName(snapshot?: NeonNameSnapshot | null) {
-  const comparableName = (value: unknown) => (typeof value === 'string' ? value.trim() : value ?? null);
-  return comparableName(snapshot?.name) === comparableName(snapshot?.verbatimName);
+export function neonScientificName(snapshot?: NeonNameSnapshot | null): string | null {
+  const verbatimName = typeof snapshot?.verbatimName === 'string' ? snapshot.verbatimName.trim() : '';
+  const lookupName = typeof snapshot?.name === 'string' ? snapshot.name.trim() : '';
+  return verbatimName || lookupName || null;
 }
 
 async function request<T>(url: URL, options?: RequestInit): Promise<T> {

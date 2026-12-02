@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useState } from 'react';
-import { hasRedundantNeonName, messageFor, read } from './TaxonomyEditorApi';
+import { messageFor, neonScientificName, read } from './TaxonomyEditorApi';
 import editorStyles from './TaxonomyEditor.module.css';
 import styles from './TaxonomyEditorNeonSync.module.css';
 
@@ -91,8 +91,7 @@ const changePageSize = 40;
 const reviewOutcomes = new Set(['unmatched', 'ambiguous', 'blocked']);
 const auditFields = [
   ['taxonGroup', 'Taxon group'],
-  ['name', 'NEON lookup name'],
-  ['verbatimName', 'NEON scientific name'],
+  ['name', 'Scientific name'],
   ['author', 'NEON authorship'],
   ['tid', 'Assembly taxon ID'],
   ['syncedTid', 'Sync tracking taxon ID'],
@@ -100,6 +99,7 @@ const auditFields = [
 ] as const;
 
 function snapshotValue(snapshot: NeonSyncSnapshot | null | undefined, field: keyof NeonSyncSnapshot) {
+  if (field === 'name') return neonScientificName(snapshot);
   if (field === 'author') return snapshot?.author?.trim() || null;
   return snapshot?.[field] ?? null;
 }
@@ -142,12 +142,10 @@ function ChangeRow({ change, onOpenTaxon }: {
 }) {
   const needsReview = reviewOutcomes.has(change.outcome);
   const result = needsReview ? 'Needs review' : change.outcome === 'added' ? 'Added' : 'Updated';
-  const neonName = change.scientificName || change.after?.verbatimName;
+  const neonName = change.scientificName || neonScientificName(change.after);
   const assemblyName = change.tid && (change.assemblyName || change.after?.name || change.before?.name);
   const name = assemblyName || neonName || change.name || change.taxonCode || 'Unnamed NEON record';
-  const omitVerbatimName = hasRedundantNeonName(change.before) && hasRedundantNeonName(change.after);
   const audit = needsReview ? [] : auditFields.flatMap(([field, label]) => {
-    if (field === 'verbatimName' && omitVerbatimName) return [];
     const before = snapshotValue(change.before, field);
     const after = snapshotValue(change.after, field);
     return before === after ? [] : [{ field, label, before, after }];
@@ -169,7 +167,6 @@ function ChangeRow({ change, onOpenTaxon }: {
           ? <time dateTime={change.neonUpdateDate}>{change.neonUpdateDate}</time>
           : 'unavailable'}
       </div>
-      {neonName && neonName.trim() !== name.trim() && <div className={styles.muted}>NEON name {neonName}</div>}
       {change.reason && !reasonShownInAudit && <div>{change.reason}</div>}
       {audit.length > 0 && (
         <table className={styles.changeAudit} aria-label={`Changes to ${name}`}>
