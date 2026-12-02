@@ -27,7 +27,7 @@ import {
 import TaxonomyEditorColReleases from './TaxonomyEditorColReleases';
 import TaxonomyEditorMappingDialog from './TaxonomyEditorMappingDialog';
 import TaxonomyEditorNeonSync from './TaxonomyEditorNeonSync';
-import type { NeonSyncActivity } from './TaxonomyEditorNeonSync';
+import type { NeonSyncActivity, NeonSyncSource } from './TaxonomyEditorNeonSync';
 import TaxonomyEditorHistory, { runLabel } from './TaxonomyEditorHistory';
 import type { TaxonomyRun } from './TaxonomyEditorHistory';
 import TaxonomyEditorTree, { TaxonName } from './TaxonomyEditorTree';
@@ -99,8 +99,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const stopAfterBatch = useRef(false);
   const selectedId = useRef<number | null>(null);
   const [group, setGroup] = useState(allGroups);
-  const [neonGroups, setNeonGroups] = useState<string[]>();
-  const [neonGroupsError, setNeonGroupsError] = useState('');
+  const [neonSource, setNeonSource] = useState<NeonSyncSource>();
+  const [neonSourceError, setNeonSourceError] = useState('');
   const [pendingPlacement, setPendingPlacement] = useState<BiorepoTaxon>();
   const [mappingStep, setMappingStep] = useState<'catalogue' | 'manual'>('catalogue');
   const [revision, setRevision] = useState(0);
@@ -136,19 +136,19 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   useEffect(() => {
     if (tab !== 'NEON Sync') return undefined;
     const controller = new AbortController();
-    read<{ neonGroups?: string[] }>(apiUrl, 'options', {}, { signal: controller.signal })
-      .then(({ neonGroups: available }) => {
+    read<NeonSyncSource>(apiUrl, 'neon-sync-info', {}, { signal: controller.signal })
+      .then((source) => {
         if (controller.signal.aborted) return;
-        setNeonGroups(available ?? []);
-        setNeonGroupsError(available?.length ? '' : 'No NEON taxon groups are available.');
+        setNeonSource(source);
+        setNeonSourceError('');
       })
       .catch((err) => {
         if (controller.signal.aborted) return;
-        setNeonGroups(undefined);
-        setNeonGroupsError(messageFor(err));
+        setNeonSource(undefined);
+        setNeonSourceError(messageFor(err));
       });
     return () => controller.abort();
-  }, [apiUrl, tab]);
+  }, [apiUrl, revision, tab]);
 
   const loadSource = useCallback(
     (parent: EditorNode['id'] | null, offset: number, limit: number) => (
@@ -428,6 +428,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const sourceTaxon = sourceNode?.name || sourceRootId;
   const sectorTarget = selected && selected.acceptedTid === selected.tid && selected.status !== 'unplaced'
     ? selected.tid : undefined;
+  const neonGroups = neonSource ? Object.keys(neonSource.groups) : undefined;
   const backendGroups = group === allGroups ? neonGroups : neonGroups?.filter((item) => item === group);
   const datasetPicker = (
     <TaxonomyEditorDatasetPicker
@@ -865,7 +866,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           group={group}
           allGroupsValue={allGroups}
           groups={neonGroups}
-          groupsError={neonGroupsError}
+          source={neonSource}
+          sourceError={neonSourceError}
           busy={busy}
           onGroupChange={setGroup}
           onSync={() => {

@@ -51,7 +51,10 @@ const CHANGE_LIMIT = 40;
 
 const CHANGE_FIELDS = {
   tid: 'Taxon ID',
+  syncedTid: 'Sync tracking taxon ID',
   name: 'Name',
+  verbatimName: 'NEON scientific name',
+  taxonGroup: 'NEON taxon group',
   author: 'Authorship',
   rankId: 'Rank ID',
   parentTid: 'Parent ID',
