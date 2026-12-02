@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import {
   messageFor, neonAuthorship, neonScientificName, read,
 } from './TaxonomyEditorApi';
+import type { Page } from './TaxonomyEditorApi';
 import styles from './TaxonomyEditor.module.css';
 
 export interface TaxonomyRun {
@@ -34,9 +35,14 @@ interface Change {
   name: string;
   outcome: string;
   reason?: string | null;
+  assemblyName?: string | null;
+  scientificName?: string | null;
+  taxonCode?: string | null;
   before?: Record<string, unknown> | null;
   after?: Record<string, unknown> | null;
 }
+
+type SearchChange = Change & { run: TaxonomyRun };
 
 interface RunDetails extends TaxonomyRun {
   changes: Change[];
@@ -138,6 +144,220 @@ function ChangeState({ state, fromNeon, changedFields }: {
       </div>
     );
   });
+}
+
+function ChangeTaxon({ change, showRun, onOpenTaxon }: {
+  change: Change; showRun: boolean; onOpenTaxon: (tid: number) => void;
+}) {
+  const { tid } = change;
+  if (!showRun) {
+    return tid ? (
+      <button type="button" className={styles.nameButton} onClick={() => onOpenTaxon(tid)}>{change.name}</button>
+    ) : change.name;
+  }
+  const name = change.assemblyName || change.scientificName || change.name;
+  const href = new URL(window.location.href);
+  if (tid) href.searchParams.set('tid', String(tid));
+  return (
+    <>
+      {tid ? (
+        <a
+          href={href.href}
+          onClick={(event) => {
+            if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            event.preventDefault();
+            onOpenTaxon(tid);
+          }}
+        >
+          {name}
+        </a>
+      ) : name}
+      {change.taxonCode && change.taxonCode !== name && <div className={styles.muted}>{change.taxonCode}</div>}
+    </>
+  );
+}
+
+function ChangeTable({ changes, showRun = false, onOpenTaxon }: {
+  changes: SearchChange[]; showRun?: boolean; onOpenTaxon: (tid: number) => void;
+}) {
+  return (
+    <div className={styles.tableScroll}>
+      <table className={styles.table} aria-label={showRun ? 'History search results' : undefined}>
+        <thead>
+          <tr>
+            <th scope="col">Taxon</th>
+            {showRun && <th scope="col">Update</th>}
+            <th scope="col">Outcome</th>
+            <th scope="col">Before</th>
+            <th scope="col">After</th>
+          </tr>
+        </thead>
+        <tbody>
+          {changes.map((change) => {
+            const { run } = change;
+            const fromNeon = run.kind === 'neon';
+            const reason = fromNeon && change.reason === 'Taxon group filled.' ? null : change.reason;
+            const changedFields = fromNeon && change.outcome === 'updated' ? changedNeonFields(change) : undefined;
+            const noNameChange = changedFields?.length === 0;
+            return (
+              <tr key={change.id}>
+                <td><ChangeTaxon change={change} showRun={showRun} onOpenTaxon={onOpenTaxon} /></td>
+                {showRun && (
+                  <td>
+                    <div>{runLabel(run)}</div>
+                    <div className={styles.muted}>
+                      Run {run.runId}{run.startedAt && ` · ${run.startedAt}`}
+                    </div>
+                  </td>
+                )}
+                <td>
+                  {noNameChange ? 'No name change' : change.outcome}
+                  {reason && <div className={styles.muted}>{reason}</div>}
+                </td>
+                <td>
+                  {noNameChange ? '—' : <ChangeState state={change.before} fromNeon={fromNeon} changedFields={changedFields} />}
+                </td>
+                <td>
+                  {noNameChange ? '—' : <ChangeState state={change.after} fromNeon={fromNeon} changedFields={changedFields} />}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+interface HistorySearchRequest {
+  query: string;
+  offset: number;
+}
+
+interface HistorySearchResponse {
+  search: HistorySearchRequest;
+  apiUrl: string;
+  revision: number;
+  reload: number;
+  page?: Page<SearchChange>;
+  error?: string;
+}
+
+function HistorySearch({ apiUrl, revision, reload, onOpenTaxon }: {
+  apiUrl: string; revision: number; reload: number; onOpenTaxon: (tid: number) => void;
+}) {
+  const [input, setInput] = useState('');
+  const [search, setSearch] = useState<HistorySearchRequest>();
+  const [result, setResult] = useState<HistorySearchResponse>();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const currentResult = result && result.search.query === search?.query && result.apiUrl === apiUrl
+    && result.revision === revision && result.reload === reload ? result : undefined;
+  const response = currentResult?.search === search ? currentResult : undefined;
+
+  useEffect(() => {
+    if (!search) return undefined;
+    const controller = new AbortController();
+    const request = { search, apiUrl, revision, reload };
+    read<Page<SearchChange>>(apiUrl, 'history-search', {
+      q: search.query, offset: search.offset, limit: CHANGE_LIMIT,
+    }, { signal: controller.signal })
+      .then((page) => {
+        if (!controller.signal.aborted) setResult({ ...request, page });
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) setResult({ ...request, error: messageFor(err) });
+      });
+    return () => controller.abort();
+  }, [apiUrl, revision, reload, search]);
+
+  const page = response?.page;
+  const offset = search?.offset ?? 0;
+  const hasPrevious = Boolean(response && offset > 0);
+  const hasNext = Boolean(page?.items.length && offset + page.items.length < page.total);
+  const showPages = offset > 0 || (currentResult?.page?.total ?? 0) > CHANGE_LIMIT;
+  return (
+    <>
+      <form
+        className={styles.historySearch}
+        role="search"
+        aria-label="Taxonomy history"
+        onSubmit={(event) => {
+          event.preventDefault();
+          const query = input.trim();
+          if (query) setSearch({ query, offset: 0 });
+        }}
+      >
+        <label className={styles.field}>
+          Search history
+          <input
+            ref={inputRef}
+            type="search"
+            value={input}
+            onChange={(event) => setInput(event.target.value)}
+            placeholder="Scientific name, taxon code, or ID"
+            maxLength={250}
+          />
+        </label>
+        <button type="submit" className={styles.button} disabled={!input.trim()}>Search</button>
+        <button
+          type="button"
+          className={styles.button}
+          disabled={!input && !search}
+          onClick={() => {
+            setInput('');
+            setSearch(undefined);
+            setResult(undefined);
+            inputRef.current?.focus();
+          }}
+        >
+          Clear
+        </button>
+      </form>
+      {search && (
+        <section className={styles.historySearchResults} aria-label="History search results">
+          {!response && <p role="status">Searching history…</p>}
+          {response?.error && (
+            <div className={styles.actions}>
+              <p className={styles.error} role="alert">{response.error}</p>
+              <button type="button" className={styles.button} onClick={() => setSearch({ ...search })}>Retry</button>
+            </div>
+          )}
+          {page && (page.items.length > 0 ? (
+            <>
+              <p role="status">
+                Changes {(offset + 1).toLocaleString()}–{(offset + page.items.length).toLocaleString()} of {page.total.toLocaleString()} matching “{search.query}”
+              </p>
+              <ChangeTable changes={page.items} showRun onOpenTaxon={onOpenTaxon} />
+            </>
+          ) : <p role="status">No changes found for “{search.query}”.</p>)}
+          {showPages && (
+            <nav className={styles.actions} aria-label="History search pages">
+              <button
+                type="button"
+                className={styles.button}
+                aria-disabled={!hasPrevious}
+                onClick={() => {
+                  if (hasPrevious) setSearch({ ...search, offset: Math.max(0, offset - CHANGE_LIMIT) });
+                }}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className={styles.button}
+                aria-disabled={!hasNext}
+                onClick={() => {
+                  if (hasNext) setSearch({ ...search, offset: offset + CHANGE_LIMIT });
+                }}
+              >
+                Next
+              </button>
+            </nav>
+          )}
+        </section>
+      )}
+    </>
+  );
 }
 
 interface HistoryProps {
@@ -270,6 +490,7 @@ export default function TaxonomyEditorHistory({
         toolbarTarget,
       )}
       <div className={styles.panelBody}>
+        <HistorySearch apiUrl={apiUrl} revision={revision} reload={reload} onOpenTaxon={onOpenTaxon} />
         {listError && (
           <p className={styles.error} role="alert">
             {listError}
@@ -396,55 +617,10 @@ export default function TaxonomyEditorHistory({
                     ))}
                   </ul>
                 ) : details.changes.length ? (
-                  <div className={styles.tableScroll}>
-                    <table className={styles.table}>
-                      <thead>
-                        <tr>
-                          <th scope="col">Taxon</th>
-                          <th scope="col">Outcome</th>
-                          <th scope="col">Before</th>
-                          <th scope="col">After</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {details.changes.map((change) => {
-                          const fromNeon = details.kind === 'neon';
-                          const reason = fromNeon && change.reason === 'Taxon group filled.' ? null : change.reason;
-                          const changedFields = fromNeon && change.outcome === 'updated' ? changedNeonFields(change) : undefined;
-                          const noNameChange = changedFields?.length === 0;
-                          return (
-                            <tr key={change.id}>
-                              <td>
-                                {change.tid ? (
-                                  <button
-                                    type="button"
-                                    className={styles.nameButton}
-                                    onClick={() => {
-                                      if (change.tid) onOpenTaxon(change.tid);
-                                    }}
-                                  >
-                                    {change.name}
-                                  </button>
-                                ) : (
-                                  change.name
-                                )}
-                              </td>
-                              <td>
-                                {noNameChange ? 'No name change' : change.outcome}
-                                {reason && <div className={styles.muted}>{reason}</div>}
-                              </td>
-                              <td>
-                                {noNameChange ? '—' : <ChangeState state={change.before} fromNeon={fromNeon} changedFields={changedFields} />}
-                              </td>
-                              <td>
-                                {noNameChange ? '—' : <ChangeState state={change.after} fromNeon={fromNeon} changedFields={changedFields} />}
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
+                  <ChangeTable
+                    changes={details.changes.map((change) => ({ ...change, run: details }))}
+                    onOpenTaxon={onOpenTaxon}
+                  />
                 ) : (
                   <p className={styles.muted}>No changes recorded for this update.</p>
                 )}
