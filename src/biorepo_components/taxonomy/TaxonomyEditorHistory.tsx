@@ -6,6 +6,7 @@ import {
   messageFor, neonAuthorship, neonScientificName, read,
 } from './TaxonomyEditorApi';
 import type { Page } from './TaxonomyEditorApi';
+import { NeonApiLink, TaxonIdLink } from './TaxonomyEditorLinks';
 import type { NeonMapping } from './TaxonomyEditorNeonAssignmentDialog';
 import styles from './TaxonomyEditor.module.css';
 
@@ -39,7 +40,9 @@ interface Change {
   assemblyName?: string | null;
   scientificName?: string | null;
   taxonCode?: string | null;
+  neonUpdateDate?: string | null;
   neonMapping?: NeonMapping;
+  apiUrl?: string | null;
   before?: Record<string, unknown> | null;
   after?: Record<string, unknown> | null;
 }
@@ -148,53 +151,38 @@ function ChangeState({ state, fromNeon, changedFields }: {
   });
 }
 
-function ChangeTaxon({ change, showRun, onOpenTaxon }: {
-  change: SearchChange; showRun: boolean; onOpenTaxon: (tid: number) => void;
+function historyTaxonCode(change: Change) {
+  const code = change.neonMapping?.taxonCode || change.taxonCode || change.after?.taxonCode || change.before?.taxonCode;
+  return typeof code === 'string' ? code : null;
+}
+
+function ChangeTaxon({ change, code, onOpenTaxon }: {
+  change: SearchChange; code: string | null; onOpenTaxon: (tid: number) => void;
 }) {
   const mapping = change.neonMapping;
   const tid = mapping ? mapping.tid : change.tid;
-  const code = mapping?.taxonCode ?? change.taxonCode;
-  if (!showRun && !mapping && !code) {
-    return tid ? (
-      <button type="button" className={styles.nameButton} onClick={() => onOpenTaxon(tid)}>{change.name}</button>
-    ) : change.name;
-  }
-  const isCodeLabel = code && change.name === `${change.run.group}:${code}`;
-  const name = change.assemblyName || change.scientificName || (isCodeLabel ? code : change.name);
-  const href = new URL(window.location.href);
-  if (tid) href.searchParams.set('tid', String(tid));
+  const name = change.assemblyName || change.scientificName || change.name;
+  const isCodeLabel = code && (name === code || name === `${change.run.group}:${code}`);
   return (
     <>
-      {tid ? (
-        <a
-          href={href.href}
-          onClick={(event) => {
-            if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-            event.preventDefault();
-            onOpenTaxon(tid);
-          }}
-        >
-          {name}
-        </a>
-      ) : name}
-      {code && code !== name && (
-        <div className={styles.muted}>
-          {code}{mapping?.tid && ` · Taxon ID ${mapping.tid}`}
-        </div>
-      )}
+      {!isCodeLabel && name}
+      {tid ? <div className={styles.muted}>Taxon ID <TaxonIdLink tid={tid} onOpenTaxon={onOpenTaxon} /></div> : null}
     </>
   );
 }
 
-function ChangeTable({ changes, showRun = false, onOpenTaxon }: {
-  changes: SearchChange[]; showRun?: boolean; onOpenTaxon: (tid: number) => void;
+function ChangeTable({ apiUrl, changes, showRun = false, onOpenTaxon }: {
+  apiUrl: string; changes: SearchChange[]; showRun?: boolean; onOpenTaxon: (tid: number) => void;
 }) {
+  const showNeon = changes.some((change) => change.run.kind === 'neon' || historyTaxonCode(change));
   return (
     <div className={styles.tableScroll}>
       <table className={styles.table} aria-label={showRun ? 'History search results' : undefined}>
         <thead>
           <tr>
             <th scope="col">Taxon</th>
+            {showNeon && <th scope="col">Taxon code</th>}
+            {showNeon && <th scope="col">NEON updateDate</th>}
             {showRun && <th scope="col">Update</th>}
             <th scope="col">Outcome</th>
             <th scope="col">Before</th>
@@ -205,14 +193,23 @@ function ChangeTable({ changes, showRun = false, onOpenTaxon }: {
           {changes.map((change) => {
             const { run } = change;
             const fromNeon = run.kind === 'neon';
+            const code = historyTaxonCode(change);
             const reason = fromNeon && change.reason === 'Taxon group filled.' ? null : change.reason;
             const changedFields = fromNeon && change.outcome === 'updated' ? changedNeonFields(change) : undefined;
             const noNameChange = changedFields?.length === 0;
             return (
               <tr key={change.id}>
                 <td>
-                  <ChangeTaxon change={change} showRun={showRun} onOpenTaxon={onOpenTaxon} />
+                  <ChangeTaxon change={change} code={code} onOpenTaxon={onOpenTaxon} />
                 </td>
+                {showNeon && (
+                  <>
+                    <td>{code && change.apiUrl ? <NeonApiLink apiUrl={apiUrl} url={change.apiUrl}>{code}</NeonApiLink> : code}</td>
+                    <td>
+                      {change.neonUpdateDate && <time dateTime={change.neonUpdateDate}>{change.neonUpdateDate}</time>}
+                    </td>
+                  </>
+                )}
                 {showRun && (
                   <td>
                     <div>{runLabel(run)}</div>
@@ -338,7 +335,7 @@ function HistorySearch({ apiUrl, revision, reload, onOpenTaxon }: {
               <p role="status">
                 Changes {(offset + 1).toLocaleString()}–{(offset + page.items.length).toLocaleString()} of {page.total.toLocaleString()} matching “{search.query}”
               </p>
-              <ChangeTable changes={page.items} showRun onOpenTaxon={onOpenTaxon} />
+              <ChangeTable apiUrl={apiUrl} changes={page.items} showRun onOpenTaxon={onOpenTaxon} />
             </>
           ) : <p role="status">No changes found for “{search.query}”.</p>)}
           {showPages && (
@@ -634,6 +631,7 @@ export default function TaxonomyEditorHistory({
                   </ul>
                 ) : details.changes.length ? (
                   <ChangeTable
+                    apiUrl={apiUrl}
                     changes={details.changes.map((change) => ({ ...change, run: details }))}
                     onOpenTaxon={onOpenTaxon}
                   />
