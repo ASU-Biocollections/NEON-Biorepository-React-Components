@@ -48,6 +48,10 @@ export function neonScientificName(snapshot?: NeonNameSnapshot | null): string |
   return verbatimName || lookupName || null;
 }
 
+export function neonAuthorship(value: unknown): string | null {
+  return typeof value === 'string' ? value.trim() || null : null;
+}
+
 async function request<T>(url: URL, options?: RequestInit): Promise<T> {
   const response = await fetch(url, options);
   const payload = await response.json().catch(() => null);

@@ -1,7 +1,9 @@
 'use client';
 
 import React, { useEffect, useId, useState } from 'react';
-import { messageFor, neonScientificName, read } from './TaxonomyEditorApi';
+import {
+  messageFor, neonAuthorship, neonScientificName, read,
+} from './TaxonomyEditorApi';
 import editorStyles from './TaxonomyEditor.module.css';
 import styles from './TaxonomyEditorNeonSync.module.css';
 
@@ -79,7 +81,6 @@ interface NeonSyncSnapshot {
   verbatimName?: string | null;
   author?: string | null;
   taxonGroup?: string | null;
-  status?: string | null;
 }
 
 interface NeonSyncChangePage {
@@ -95,12 +96,11 @@ const auditFields = [
   ['author', 'NEON authorship'],
   ['tid', 'Assembly taxon ID'],
   ['syncedTid', 'Sync tracking taxon ID'],
-  ['status', 'Assembly status'],
 ] as const;
 
 function snapshotValue(snapshot: NeonSyncSnapshot | null | undefined, field: keyof NeonSyncSnapshot) {
   if (field === 'name') return neonScientificName(snapshot);
-  if (field === 'author') return snapshot?.author?.trim() || null;
+  if (field === 'author') return neonAuthorship(snapshot?.author);
   return snapshot?.[field] ?? null;
 }
 
@@ -150,7 +150,6 @@ function ChangeRow({ change, onOpenTaxon }: {
     const after = snapshotValue(change.after, field);
     return before === after ? [] : [{ field, label, before, after }];
   });
-  const reasonShownInAudit = change.reason === 'Taxon group filled.' && audit.some(({ field }) => field === 'taxonGroup');
   return (
     <li className={styles.change}>
       <div className={styles.changeName}>
@@ -167,7 +166,7 @@ function ChangeRow({ change, onOpenTaxon }: {
           ? <time dateTime={change.neonUpdateDate}>{change.neonUpdateDate}</time>
           : 'unavailable'}
       </div>
-      {change.reason && !reasonShownInAudit && <div>{change.reason}</div>}
+      {change.reason && change.reason !== 'Taxon group filled.' && <div>{change.reason}</div>}
       {audit.length > 0 && (
         <table className={styles.changeAudit} aria-label={`Changes to ${name}`}>
           <thead>

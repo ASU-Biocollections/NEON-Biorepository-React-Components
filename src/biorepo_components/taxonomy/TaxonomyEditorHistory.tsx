@@ -2,7 +2,9 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { messageFor, neonScientificName, read } from './TaxonomyEditorApi';
+import {
+  messageFor, neonAuthorship, neonScientificName, read,
+} from './TaxonomyEditorApi';
 import styles from './TaxonomyEditor.module.css';
 
 export interface TaxonomyRun {
@@ -106,15 +108,17 @@ function ChangeState({ state, fromNeon }: {
 }) {
   if (!state) return null;
   return Object.entries(CHANGE_FIELDS).map(([key, label]) => {
-    if (fromNeon && key === 'verbatimName') return null;
+    if (fromNeon && (key === 'verbatimName' || key === 'status')) return null;
     const isScientificName = fromNeon && key === 'name';
     const value = isScientificName ? neonScientificName(state) : state[key];
     if (isScientificName ? value === null : !(key in state)) return null;
+    let displayValue = value === null ? 'None' : String(value);
+    if (fromNeon && key === 'author') displayValue = neonAuthorship(value) ?? 'NULL';
     return (
       <div key={key}>
         {isScientificName ? 'Scientific name' : label}
         {' '}
-        <strong>{value === null ? 'None' : String(value)}</strong>
+        <strong>{displayValue}</strong>
       </div>
     );
   });
@@ -389,6 +393,7 @@ export default function TaxonomyEditorHistory({
                       <tbody>
                         {details.changes.map((change) => {
                           const fromNeon = details.kind === 'neon';
+                          const reason = fromNeon && change.reason === 'Taxon group filled.' ? null : change.reason;
                           return (
                             <tr key={change.id}>
                               <td>
@@ -408,9 +413,7 @@ export default function TaxonomyEditorHistory({
                               </td>
                               <td>
                                 {change.outcome}
-                                {change.reason && (
-                                  <div className={styles.muted}>{change.reason}</div>
-                                )}
+                                {reason && <div className={styles.muted}>{reason}</div>}
                               </td>
                               <td>
                                 <ChangeState state={change.before} fromNeon={fromNeon} />
