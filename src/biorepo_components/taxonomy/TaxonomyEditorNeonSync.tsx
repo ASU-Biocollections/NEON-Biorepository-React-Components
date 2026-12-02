@@ -4,7 +4,7 @@ import React, { useEffect, useId, useState } from 'react';
 import {
   messageFor, neonAuthorship, neonScientificName, read,
 } from './TaxonomyEditorApi';
-import type { NeonMapping, NeonMappingTarget } from './TaxonomyEditorNeonAssignmentDialog';
+import type { NeonMapping } from './TaxonomyEditorNeonAssignmentDialog';
 import editorStyles from './TaxonomyEditor.module.css';
 import styles from './TaxonomyEditorNeonSync.module.css';
 
@@ -13,7 +13,6 @@ interface NeonSyncDates {
 }
 
 export interface NeonSyncSource {
-  endpoint: string;
   groups: Record<string, NeonSyncDates>;
   groupUrls?: Record<string, string>;
 }
@@ -44,14 +43,8 @@ export interface NeonSyncActivity {
 }
 
 interface NeonSyncProps {
-  formId: string;
-  group: string;
-  allGroupsValue: string;
-  groups?: string[];
-  groupsError?: string;
   busy: boolean;
-  onGroupChange: (group: string) => void;
-  onSync: () => void;
+  onSync: (group: string) => void;
   source?: NeonSyncSource;
   sourceError?: string;
   activity?: NeonSyncActivity;
@@ -59,7 +52,6 @@ interface NeonSyncProps {
   apiUrl?: string;
   revision?: number;
   onOpenTaxon?: (tid: number) => void;
-  onMapNeonName?: (target: NeonMappingTarget) => void;
 }
 
 interface NeonSyncChange {
@@ -84,7 +76,6 @@ interface NeonSyncSnapshot {
   name?: string | null;
   verbatimName?: string | null;
   author?: string | null;
-  taxonGroup?: string | null;
 }
 
 interface NeonSyncChangePage {
@@ -96,7 +87,6 @@ const changePageSize = 40;
 const reviewOutcomes = new Set(['unmatched', 'ambiguous', 'blocked']);
 const neonApiFields = ['taxonTypeCode', 'scientificname', 'offset', 'limit', 'verbose'];
 const auditFields = [
-  ['taxonGroup', 'Taxon group'],
   ['name', 'Scientific name'],
   ['author', 'NEON authorship'],
   ['tid', 'Assembly taxon ID'],
@@ -162,20 +152,20 @@ function TaxonLink({ tid, name, onOpenTaxon }: {
 }
 
 interface ChangeActions {
-  busy: boolean;
   onOpenTaxon?: (tid: number) => void;
-  onMapNeonName?: (target: NeonMappingTarget) => void;
 }
 
-function ChangeRow({ apiUrl, change, busy, onOpenTaxon, onMapNeonName }: ChangeActions & {
+function ChangeRow({ apiUrl, change, onOpenTaxon }: ChangeActions & {
   apiUrl: string; change: NeonSyncChange;
 }) {
   const needsReview = reviewOutcomes.has(change.outcome);
   const neonName = change.scientificName || neonScientificName(change.after);
   const mapping = change.neonMapping;
   const tid = mapping ? mapping.tid : change.tid;
+  const code = change.taxonCode || mapping?.taxonCode;
   const assemblyName = tid && (change.assemblyName || change.after?.name || change.before?.name);
-  const name = assemblyName || neonName || change.name || change.taxonCode || 'Unnamed NEON record';
+  const name = assemblyName || neonName || change.name || code || 'Unnamed NEON record';
+  const codeLink = code && change.apiUrl ? <ApiLink apiUrl={apiUrl} url={change.apiUrl}>{code}</ApiLink> : null;
   const audit = needsReview ? [] : auditFields.flatMap(([field, label]) => {
     const before = snapshotValue(change.before, field);
     const after = snapshotValue(change.after, field);
@@ -188,20 +178,10 @@ function ChangeRow({ apiUrl, change, busy, onOpenTaxon, onMapNeonName }: ChangeA
   return (
     <li className={styles.change}>
       <div className={styles.changeName}>
-        {tid ? <TaxonLink tid={tid} name={name} onOpenTaxon={onOpenTaxon} /> : <strong>{name}</strong>}
-        {change.taxonCode && change.taxonCode !== name && <span className={styles.muted}>{change.taxonCode}</span>}
+        {tid ? <TaxonLink tid={tid} name={name} onOpenTaxon={onOpenTaxon} />
+          : <strong>{name === code ? codeLink || name : name}</strong>}
+        {code && code !== name && (codeLink || <span className={styles.muted}>{code}</span>)}
         {mapping?.tid && <span className={styles.muted}>Taxon ID {mapping.tid}</span>}
-        {change.apiUrl && <ApiLink apiUrl={apiUrl} url={change.apiUrl}>NEON API</ApiLink>}
-        {mapping?.tid === null && onMapNeonName && (
-          <button
-            type="button"
-            className={`${editorStyles.button} ${editorStyles.neonMapButton}`}
-            disabled={busy}
-            onClick={() => onMapNeonName({ ...mapping, name: neonName || change.name })}
-          >
-            Map name
-          </button>
-        )}
       </div>
       <div className={styles.muted}>
         <span className={needsReview ? styles.review : undefined}>{result}</span>
@@ -336,13 +316,10 @@ function formatSyncDateTime(value: string) {
 }
 
 export default function TaxonomyEditorNeonSync({
-  formId, group, allGroupsValue, groups, groupsError, busy, onGroupChange, onSync,
-  source, sourceError, activity, onPause, apiUrl, revision = 0, onOpenTaxon, onMapNeonName,
+  busy, onSync, source, sourceError, activity, onPause, apiUrl, revision = 0, onOpenTaxon,
 }: NeonSyncProps) {
-  const groupId = useId();
   const sourceTitleId = useId();
   const activityTitleId = useId();
-  const canSync = !busy && Boolean(groups?.length);
   const requestsByGroup = new Map<string, NeonSyncRequest[]>();
   for (const request of activity?.requests ?? []) {
     const groupRequests = requestsByGroup.get(request.group);
@@ -353,70 +330,52 @@ export default function TaxonomyEditorNeonSync({
 
   return (
     <div className={styles.sync}>
-      <form
-        id={formId}
-        className={styles.form}
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (canSync) onSync();
-        }}
-      >
-        <div className={styles.field}>
-          <label htmlFor={groupId}>Taxon group</label>
-          <select
-            id={groupId}
-            value={group}
-            onChange={(event) => onGroupChange(event.target.value)}
-            required
-            disabled={!canSync}
-          >
-            <option value={allGroupsValue}>All taxon groups</option>
-            {groups?.map((item) => (
-              <option key={item} value={item}>{groupName(item)}</option>
-            ))}
-          </select>
-        </div>
-        {groupsError && <p className={styles.error} role="alert">{groupsError}</p>}
-      </form>
-
-      {(source || sourceError) && (
-        <section className={styles.source} aria-labelledby={sourceTitleId}>
-          <h2 className={styles.title} id={sourceTitleId}>Source</h2>
-          {sourceError && <p className={styles.error} role="alert">{sourceError}</p>}
-          {source && (
-            <>
-              <dl className={styles.sourceDetails}>
-                <dt>API URL</dt>
-                <dd><ApiLink apiUrl={apiUrl} url={source.endpoint} /></dd>
-              </dl>
-              <div className={styles.syncDates}>
-                <table className={styles.syncDatesTable}>
-                  <caption>Last Synced</caption>
-                  <thead>
-                    <tr><th scope="col">Taxon group</th><th scope="col">Date and time</th></tr>
-                  </thead>
-                  <tbody>
-                    {Object.entries(source.groups).map(([item, { lastSyncedAt }]) => {
-                      const name = groupName(item);
-                      const url = source.groupUrls?.[item];
-                      return (
-                        <tr key={item}>
-                          <th scope="row">{url ? <ApiLink apiUrl={apiUrl} url={url}>{name}</ApiLink> : name}</th>
-                          <td>
-                            {lastSyncedAt
-                              ? <time dateTime={lastSyncedAt}>{formatSyncDateTime(lastSyncedAt)}</time>
-                              : <span className={styles.muted}>Never synced</span>}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </>
-          )}
-        </section>
-      )}
+      <section className={styles.source} aria-labelledby={sourceTitleId}>
+        <h2 className={styles.title} id={sourceTitleId}>Source</h2>
+        {sourceError && <p className={styles.error} role="alert">{sourceError}</p>}
+        {!source && !sourceError && <p className={styles.muted} role="status">Loading taxon groups…</p>}
+        {source && (
+          <div className={styles.syncDates}>
+            <table className={styles.syncDatesTable}>
+              <caption>Last Synced</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Taxon group</th>
+                  <th scope="col">Date and time</th>
+                  <th scope="col">Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {Object.entries(source.groups).map(([item, { lastSyncedAt }]) => {
+                  const name = groupName(item);
+                  const url = source.groupUrls?.[item];
+                  return (
+                    <tr key={item}>
+                      <th scope="row">{url ? <ApiLink apiUrl={apiUrl} url={url}>{name}</ApiLink> : name}</th>
+                      <td>
+                        {lastSyncedAt
+                          ? <time dateTime={lastSyncedAt}>{formatSyncDateTime(lastSyncedAt)}</time>
+                          : <span className={styles.muted}>Never synced</span>}
+                      </td>
+                      <td>
+                        <button
+                          type="button"
+                          aria-label={`Sync ${name}`}
+                          className={`${editorStyles.button} ${styles.compactButton}`}
+                          disabled={busy}
+                          onClick={() => onSync(item)}
+                        >
+                          Sync
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
 
       <section className={styles.activity} aria-labelledby={activityTitleId}>
         <h2 className={styles.title} id={activityTitleId}>Activity</h2>
@@ -472,9 +431,7 @@ export default function TaxonomyEditorNeonSync({
                 apiUrl={apiUrl}
                 run={run}
                 revision={revision}
-                busy={busy}
                 onOpenTaxon={onOpenTaxon}
-                onMapNeonName={onMapNeonName}
               />
             ))}
           </div>

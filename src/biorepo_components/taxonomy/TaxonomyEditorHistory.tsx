@@ -6,7 +6,7 @@ import {
   messageFor, neonAuthorship, neonScientificName, read,
 } from './TaxonomyEditorApi';
 import type { Page } from './TaxonomyEditorApi';
-import type { NeonMapping, NeonMappingTarget } from './TaxonomyEditorNeonAssignmentDialog';
+import type { NeonMapping } from './TaxonomyEditorNeonAssignmentDialog';
 import styles from './TaxonomyEditor.module.css';
 
 export interface TaxonomyRun {
@@ -66,7 +66,6 @@ const CHANGE_FIELDS = {
   syncedTid: 'Sync tracking taxon ID',
   name: 'Name',
   verbatimName: 'NEON scientific name',
-  taxonGroup: 'NEON taxon group',
   author: 'Authorship',
   rankId: 'Rank ID',
   parentTid: 'Parent ID',
@@ -136,6 +135,7 @@ function ChangeState({ state, fromNeon, changedFields }: {
   return fields.map(([key, label]) => {
     const isScientificName = fromNeon && key === 'name';
     const value = historyFieldValue(state, key, fromNeon);
+    if (value === null && (key === 'tid' || key === 'syncedTid')) return null;
     if (!changedFields && (isScientificName ? value === null : !state || !(key in state))) return null;
     const emptyValue = fromNeon && key === 'author' ? 'NULL' : 'None';
     return (
@@ -149,17 +149,18 @@ function ChangeState({ state, fromNeon, changedFields }: {
 }
 
 function ChangeTaxon({ change, showRun, onOpenTaxon }: {
-  change: Change; showRun: boolean; onOpenTaxon: (tid: number) => void;
+  change: SearchChange; showRun: boolean; onOpenTaxon: (tid: number) => void;
 }) {
   const mapping = change.neonMapping;
   const tid = mapping ? mapping.tid : change.tid;
-  if (!showRun && !mapping) {
+  const code = mapping?.taxonCode ?? change.taxonCode;
+  if (!showRun && !mapping && !code) {
     return tid ? (
       <button type="button" className={styles.nameButton} onClick={() => onOpenTaxon(tid)}>{change.name}</button>
     ) : change.name;
   }
-  const name = change.assemblyName || change.scientificName || change.name;
-  const code = mapping ? `${mapping.group}:${mapping.taxonCode}` : change.taxonCode;
+  const isCodeLabel = code && change.name === `${change.run.group}:${code}`;
+  const name = change.assemblyName || change.scientificName || (isCodeLabel ? code : change.name);
   const href = new URL(window.location.href);
   if (tid) href.searchParams.set('tid', String(tid));
   return (
@@ -185,9 +186,8 @@ function ChangeTaxon({ change, showRun, onOpenTaxon }: {
   );
 }
 
-function ChangeTable({ changes, showRun = false, busy, onOpenTaxon, onMapNeonName }: {
-  changes: SearchChange[]; showRun?: boolean; busy: boolean;
-  onOpenTaxon: (tid: number) => void; onMapNeonName?: (target: NeonMappingTarget) => void;
+function ChangeTable({ changes, showRun = false, onOpenTaxon }: {
+  changes: SearchChange[]; showRun?: boolean; onOpenTaxon: (tid: number) => void;
 }) {
   return (
     <div className={styles.tableScroll}>
@@ -205,7 +205,6 @@ function ChangeTable({ changes, showRun = false, busy, onOpenTaxon, onMapNeonNam
           {changes.map((change) => {
             const { run } = change;
             const fromNeon = run.kind === 'neon';
-            const mapping = change.neonMapping;
             const reason = fromNeon && change.reason === 'Taxon group filled.' ? null : change.reason;
             const changedFields = fromNeon && change.outcome === 'updated' ? changedNeonFields(change) : undefined;
             const noNameChange = changedFields?.length === 0;
@@ -213,18 +212,6 @@ function ChangeTable({ changes, showRun = false, busy, onOpenTaxon, onMapNeonNam
               <tr key={change.id}>
                 <td>
                   <ChangeTaxon change={change} showRun={showRun} onOpenTaxon={onOpenTaxon} />
-                  {mapping?.tid === null && onMapNeonName && (
-                    <button
-                      type="button"
-                      className={`${styles.button} ${styles.neonMapButton}`}
-                      disabled={busy}
-                      onClick={() => onMapNeonName({
-                        ...mapping, name: change.scientificName || neonScientificName(change.after) || change.name,
-                      })}
-                    >
-                      Map name
-                    </button>
-                  )}
                 </td>
                 {showRun && (
                   <td>
@@ -267,9 +254,8 @@ interface HistorySearchResponse {
   error?: string;
 }
 
-function HistorySearch({ apiUrl, revision, reload, busy, onOpenTaxon, onMapNeonName }: {
-  apiUrl: string; revision: number; reload: number; busy: boolean;
-  onOpenTaxon: (tid: number) => void; onMapNeonName?: (target: NeonMappingTarget) => void;
+function HistorySearch({ apiUrl, revision, reload, onOpenTaxon }: {
+  apiUrl: string; revision: number; reload: number; onOpenTaxon: (tid: number) => void;
 }) {
   const [input, setInput] = useState('');
   const [search, setSearch] = useState<HistorySearchRequest>();
@@ -352,7 +338,7 @@ function HistorySearch({ apiUrl, revision, reload, busy, onOpenTaxon, onMapNeonN
               <p role="status">
                 Changes {(offset + 1).toLocaleString()}–{(offset + page.items.length).toLocaleString()} of {page.total.toLocaleString()} matching “{search.query}”
               </p>
-              <ChangeTable changes={page.items} showRun busy={busy} onOpenTaxon={onOpenTaxon} onMapNeonName={onMapNeonName} />
+              <ChangeTable changes={page.items} showRun onOpenTaxon={onOpenTaxon} />
             </>
           ) : <p role="status">No changes found for “{search.query}”.</p>)}
           {showPages && (
@@ -392,7 +378,6 @@ interface HistoryProps {
   selectedRunId: number | null;
   onSelect: (runId: number | null) => void;
   onOpenTaxon: (tid: number) => void;
-  onMapNeonName?: (target: NeonMappingTarget) => void;
   busy: boolean;
   onResume: (run: TaxonomyRun) => void;
   onCancel: (run: TaxonomyRun) => void;
@@ -405,7 +390,6 @@ export default function TaxonomyEditorHistory({
   selectedRunId,
   onSelect,
   onOpenTaxon,
-  onMapNeonName,
   busy,
   onResume,
   onCancel,
@@ -521,9 +505,7 @@ export default function TaxonomyEditorHistory({
           apiUrl={apiUrl}
           revision={revision}
           reload={reload}
-          busy={busy}
           onOpenTaxon={onOpenTaxon}
-          onMapNeonName={onMapNeonName}
         />
         {listError && (
           <p className={styles.error} role="alert">
@@ -653,9 +635,7 @@ export default function TaxonomyEditorHistory({
                 ) : details.changes.length ? (
                   <ChangeTable
                     changes={details.changes.map((change) => ({ ...change, run: details }))}
-                    busy={busy}
                     onOpenTaxon={onOpenTaxon}
-                    onMapNeonName={onMapNeonName}
                   />
                 ) : (
                   <p className={styles.muted}>No changes recorded for this update.</p>

@@ -8,6 +8,7 @@ import { messageFor, read } from './TaxonomyEditorApi';
 import type { BiorepoTaxon, Page, Sector, SourceDataset } from './TaxonomyEditorApi';
 import { EditorDialog } from './TaxonomyEditorDialogs';
 import TaxonomyEditorDatasetPicker from './TaxonomyEditorDatasetPicker';
+import type { NeonMappingTarget } from './TaxonomyEditorNeonAssignmentDialog';
 import TaxonomyEditorNeonNames from './TaxonomyEditorNeonNames';
 import styles from './TaxonomyEditor.module.css';
 
@@ -29,6 +30,7 @@ interface MappingDialogProps {
   progress?: string;
   onClose: () => void;
   onPlace: (taxon: BiorepoTaxon) => void;
+  onMapNeonName: (target: NeonMappingTarget) => void;
   onApply: (source: MappingSource) => void;
   onDismissNotice?: () => void;
   onDismissError?: () => void;
@@ -100,7 +102,7 @@ function MappingMessage({ message, role, onDismiss }: {
 
 export default function TaxonomyEditorMappingDialog({
   apiUrl, revision, busy, initialStep = 'catalogue', notice, error, progress,
-  onClose, onPlace, onApply, onDismissNotice, onDismissError, onPause,
+  onClose, onPlace, onMapNeonName, onApply, onDismissNotice, onDismissError, onPause,
 }: MappingDialogProps) {
   const [step, setStep] = useState(initialStep);
   const [offset, setOffset] = useState(0);
@@ -323,7 +325,13 @@ export default function TaxonomyEditorMappingDialog({
         )}
 
         {step === 'manual' && (
-          <TaxonomyEditorNeonNames apiUrl={apiUrl} revision={revision} busy={busy} onPlace={onPlace} />
+          <TaxonomyEditorNeonNames
+            apiUrl={apiUrl}
+            revision={revision}
+            busy={busy}
+            onPlace={onPlace}
+            onMapNeonName={onMapNeonName}
+          />
         )}
       </div>
     </EditorDialog>

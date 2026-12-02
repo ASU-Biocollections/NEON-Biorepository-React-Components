@@ -1,28 +1,9 @@
 .sync { padding-block: 6px 12px; }
 
-.form, .activity, .source { display: grid; gap: 7px; }
+.activity, .source { display: grid; gap: 7px; }
 
-.field {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  font-size: 14px;
-  gap: 4px 12px;
-}
-
-.field label { font-weight: 600; }
-.sync .form select { min-height: 32px; width: min(100%, 16rem); }
-.sync .form .error, .sync .source .error { color: #812419; margin: 0; }
-
-.source { font-size: 14px; margin-block-start: 12px; }
-.sourceDetails {
-  display: grid;
-  gap: 2px 12px;
-  grid-template-columns: max-content minmax(0, 1fr);
-  margin: 0;
-}
-.sourceDetails dt { font-weight: 600; }
-.sourceDetails dd { margin: 0; overflow-wrap: anywhere; }
+.source { font-size: 14px; }
+.sync .source .error { color: #812419; margin: 0; }
 .sync :is(.activity, .source) p { font: inherit; margin: 0; }
 .sync :is(.activity, .source) .muted { color: var(--tax-muted); }
 
@@ -43,13 +24,15 @@
   overflow-wrap: anywhere;
   padding: 3px 8px 3px 0;
   text-align: start;
-  vertical-align: top;
+  vertical-align: middle;
 }
 .syncDatesTable thead th { color: var(--tax-muted); font-weight: 600; }
 .syncDatesTable thead th:first-child { width: 44%; }
+.syncDatesTable thead th:last-child { width: 4rem; }
 .syncDatesTable tbody :is(th, td) { border-block-start: 1px solid var(--tax-border); }
 .syncDatesTable tbody th { font-weight: 500; }
-.syncDatesTable td { font-variant-numeric: tabular-nums; padding-inline-end: 0; }
+.syncDatesTable td { font-variant-numeric: tabular-nums; }
+.syncDatesTable :is(th, td):last-child { padding-inline-end: 0; text-align: end; }
 
 .activity {
   border-block-start: 1px solid var(--tax-border);
@@ -110,7 +93,7 @@
 .review { color: #78531a; font-weight: 600; }
 .sync .activity .disclosure p, .pagination { margin-inline-start: 16px; }
 .pagination { align-items: center; display: flex; flex-wrap: wrap; gap: 5px 8px; padding-block: 4px; }
-.activity .compactButton { min-height: 26px; padding: 2px 8px; }
+.sync .compactButton { min-height: 26px; padding: 2px 8px; }
 
 .spinner {
   animation: spin 800ms linear infinite;
@@ -126,9 +109,7 @@
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (max-width: 480px) {
-  .sourceDetails { grid-template-columns: minmax(0, 1fr); }
-  .sourceDetails dt:not(:first-child) { margin-block-start: 3px; }
-  .syncDatesTable thead th:first-child { width: 51%; }
+  .syncDatesTable thead th:first-child { width: 40%; }
   .syncDatesTable th { padding-inline-end: 4px; }
 }
 

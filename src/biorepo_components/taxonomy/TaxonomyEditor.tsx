@@ -1,7 +1,7 @@
 'use client';
 
 import React, {
-  useCallback, useEffect, useId, useRef, useState,
+  useCallback, useEffect, useRef, useState,
 } from 'react';
 import Add from '@mui/icons-material/Add';
 import Close from '@mui/icons-material/Close';
@@ -87,7 +87,6 @@ function EditorMessage({ message, role, onDismiss }: {
 }
 
 export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorProps) {
-  const syncFormId = useId();
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<Tab>('Assembly');
   const [assemblyMode, setAssemblyMode] = useState<AssemblyMode>('modify');
@@ -104,7 +103,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [neonAssignment, setNeonAssignment] = useState<NeonMappingTarget>();
   const stopAfterBatch = useRef(false);
   const selectedId = useRef<number | null>(null);
-  const [group, setGroup] = useState(allGroups);
   const [neonSource, setNeonSource] = useState<NeonSyncSource>();
   const [neonSourceError, setNeonSourceError] = useState('');
   const [pendingPlacement, setPendingPlacement] = useState<BiorepoTaxon>();
@@ -422,8 +420,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const sourceTaxon = sourceNode?.name || sourceRootId;
   const sectorTarget = selected && selected.acceptedTid === selected.tid && selected.status !== 'unplaced'
     ? selected.tid : undefined;
-  const neonGroups = neonSource ? Object.keys(neonSource.groups) : undefined;
-  const canSyncNeon = neonGroups?.length && (group === allGroups || neonGroups.includes(group));
   const datasetPicker = (
     <TaxonomyEditorDatasetPicker
       apiUrl={apiUrl}
@@ -483,16 +479,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               onClick={rebuild}
             >
               Rebuild hierarchy
-            </button>
-          )}
-          {tab === 'NEON Sync' && (
-            <button
-              type="submit"
-              form={syncFormId}
-              className={styles.primary}
-              disabled={busy || !canSyncNeon}
-            >
-              Sync NEON names
             </button>
           )}
           {tab === 'Sources' && (
@@ -859,23 +845,13 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         <TaxonomyEditorNeonSync
           apiUrl={apiUrl}
           revision={revision}
-          formId={syncFormId}
-          group={group}
-          allGroupsValue={allGroups}
-          groups={neonGroups}
           source={neonSource}
           sourceError={neonSourceError}
           busy={busy}
-          onGroupChange={setGroup}
-          onSync={() => {
-            if (canSyncNeon) {
-              runUpdate({ kind: 'neon', group }, { openHistory: false });
-            }
-          }}
+          onSync={(group) => runUpdate({ kind: 'neon', group }, { openHistory: false })}
           activity={neonActivity}
           onPause={pauseUpdate}
           onOpenTaxon={showTaxonInAssembly}
-          onMapNeonName={setNeonAssignment}
         />
       )}
 
@@ -908,7 +884,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           onSelect={setSelectedRunId}
           busy={busy}
           onOpenTaxon={showTaxonInAssembly}
-          onMapNeonName={setNeonAssignment}
           onResume={resumeUpdate}
           onCancel={(run) => cancelRun(run)}
         />
@@ -919,11 +894,17 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           apiUrl={apiUrl}
           csrfToken={csrfToken}
           target={neonAssignment}
-          onClose={() => setNeonAssignment(undefined)}
+          onClose={() => {
+            setNeonAssignment(undefined);
+            setMappingStep('manual');
+            setDialog('map');
+          }}
           onAssigned={({ name }) => {
             setNeonAssignment(undefined);
             setError('');
             setNotice(`NEON name linked to ${name}.`);
+            setMappingStep('manual');
+            setDialog('map');
             refreshView();
           }}
         />
@@ -980,6 +961,10 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           onPlace={(taxon) => {
             setDialog(null);
             setPendingPlacement(taxon);
+          }}
+          onMapNeonName={(target) => {
+            setDialog(null);
+            setNeonAssignment(target);
           }}
           onApply={({ datasetKey, rootTid, sourceRootId }) => runUpdate(
             { kind: 'map', rootTid: rootTid ?? 0, datasetKey, sourceRootId }, { openHistory: false },
