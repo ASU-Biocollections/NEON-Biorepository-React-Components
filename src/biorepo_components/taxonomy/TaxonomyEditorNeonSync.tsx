@@ -12,7 +12,6 @@ interface NeonSyncDates {
 export interface NeonSyncSource {
   endpoint: string;
   pageSize: number;
-  taxonGroupColumnAvailable: boolean;
   all: NeonSyncDates;
   groups: Record<string, NeonSyncDates>;
 }
@@ -114,11 +113,6 @@ export default function TaxonomyEditorNeonSync({
               <p className={styles.muted}>
                 Sync reads up to {source.pageSize} records per request and compares update dates by taxon group and code.
               </p>
-              {!source.taxonGroupColumnAvailable && (
-                <p className={styles.schemaNote}>
-                  Apply NEON schema patch 1.7 to populate the taxon group column.
-                </p>
-              )}
             </>
           )}
         </section>

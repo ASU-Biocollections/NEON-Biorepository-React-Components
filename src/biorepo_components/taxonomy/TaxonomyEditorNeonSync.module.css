@@ -25,7 +25,6 @@
 .sourceDetails dd { margin: 0; overflow-wrap: anywhere; }
 .sync .source p { font: inherit; margin: 0; }
 .sync .source .muted { color: var(--tax-muted); }
-.sync .source .schemaNote { color: #78531a; }
 
 .activity {
   border-block-start: 1px solid var(--tax-border);
