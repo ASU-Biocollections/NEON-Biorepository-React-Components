@@ -61,18 +61,36 @@
 .sync .groupLinks {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 12px;
+  gap: 2px 12px;
   list-style: none;
-  padding-inline-start: 16px;
+  margin: 0;
+  padding: 0;
 }
 
 .sync .requests { padding-inline-start: 24px; }
 .sync .changes { list-style: none; padding-inline-start: 16px; }
-.sync .source .disclosure ul > li, .sync .activity .disclosure :is(ol, ul) > li { color: inherit; font: inherit; }
+.sync .source ul.groupLinks > li, .sync .activity .disclosure :is(ol, ul) > li { color: inherit; font: inherit; }
 
 .change { border-block-start: 1px solid var(--tax-border); padding-block: 5px; }
 .changeName { align-items: baseline; display: flex; flex-wrap: wrap; font-weight: 600; gap: 2px 8px; }
-.changeName span { font-size: 13px; font-weight: 400; }
+.changeName :is(span, a[target='_blank']) { font-size: 13px; font-weight: 400; }
+.sync .activity .changeAudit {
+  border-collapse: collapse;
+  font-size: 13px;
+  margin-block: 3px 1px;
+  max-width: 44rem;
+  table-layout: fixed;
+  width: 100%;
+}
+.changeAudit :is(th, td) {
+  border-block-start: 1px solid var(--tax-border);
+  overflow-wrap: anywhere;
+  padding: 3px 8px 3px 0;
+  text-align: start;
+  vertical-align: top;
+}
+.changeAudit th { font-weight: 600; }
+.changeAudit thead th { color: var(--tax-muted); }
 .review { color: #78531a; font-weight: 600; }
 .sync .activity .disclosure p, .pagination { margin-inline-start: 16px; }
 .pagination { align-items: center; display: flex; flex-wrap: wrap; gap: 5px 8px; padding-block: 4px; }

@@ -69,10 +69,22 @@ interface NeonSyncChange {
   outcome: string;
   reason?: string | null;
   scientificName?: string | null;
+  assemblyName?: string | null;
   taxonCode?: string | null;
   neonUpdateDate?: string | null;
-  before?: { name?: string | null } | null;
-  after?: { name?: string | null; verbatimName?: string | null } | null;
+  apiUrl?: string | null;
+  before?: NeonSyncSnapshot | null;
+  after?: NeonSyncSnapshot | null;
+}
+
+interface NeonSyncSnapshot {
+  tid?: number | null;
+  syncedTid?: number | null;
+  name?: string | null;
+  verbatimName?: string | null;
+  author?: string | null;
+  taxonGroup?: string | null;
+  status?: string | null;
 }
 
 interface NeonSyncChangePage {
@@ -82,6 +94,25 @@ interface NeonSyncChangePage {
 
 const changePageSize = 40;
 const reviewOutcomes = new Set(['unmatched', 'ambiguous', 'blocked']);
+const auditFields = [
+  ['taxonGroup', 'Taxon group'],
+  ['name', 'NEON lookup name'],
+  ['verbatimName', 'NEON scientific name'],
+  ['author', 'NEON authorship'],
+  ['tid', 'Assembly taxon ID'],
+  ['syncedTid', 'Sync tracking taxon ID'],
+  ['status', 'Assembly status'],
+] as const;
+
+function snapshotValue(snapshot: NeonSyncSnapshot | null | undefined, field: keyof NeonSyncSnapshot) {
+  if (field === 'author') return snapshot?.author?.trim() || null;
+  return snapshot?.[field] ?? null;
+}
+
+function auditValue(value: string | number | null) {
+  if (value === null) return <span className={styles.muted}>NULL</span>;
+  return value === '' ? <span className={styles.muted}>Empty</span> : value;
+}
 
 function groupName(group: string) {
   return group.replaceAll('_', ' ');
@@ -117,23 +148,48 @@ function ChangeRow({ change, onOpenTaxon }: {
   const needsReview = reviewOutcomes.has(change.outcome);
   const result = needsReview ? 'Needs review' : change.outcome === 'added' ? 'Added' : 'Updated';
   const neonName = change.scientificName || change.after?.verbatimName;
-  const assemblyName = change.tid && (change.after?.name || change.before?.name);
+  const assemblyName = change.tid && (change.assemblyName || change.after?.name || change.before?.name);
   const name = assemblyName || neonName || change.name || change.taxonCode || 'Unnamed NEON record';
+  const audit = needsReview ? [] : auditFields.flatMap(([field, label]) => {
+    const before = snapshotValue(change.before, field);
+    const after = snapshotValue(change.after, field);
+    return before === after ? [] : [{ field, label, before, after }];
+  });
+  const reasonShownInAudit = change.reason === 'Taxon group filled.' && audit.some(({ field }) => field === 'taxonGroup');
   return (
     <li className={styles.change}>
       <div className={styles.changeName}>
         {change.tid ? <TaxonLink tid={change.tid} name={name} onOpenTaxon={onOpenTaxon} /> : <strong>{name}</strong>}
         {change.taxonCode && change.taxonCode !== name && <span className={styles.muted}>{change.taxonCode}</span>}
+        {change.apiUrl && <ApiLink url={change.apiUrl}>NEON API</ApiLink>}
       </div>
       <div className={styles.muted}>
         <span className={needsReview ? styles.review : undefined}>{result}</span>
-        {' · NEON update '}
+        {' · '}
+        <span>NEON updateDate</span>
+        {' '}
         {change.neonUpdateDate
           ? <time dateTime={change.neonUpdateDate}>{change.neonUpdateDate}</time>
-          : 'date unavailable'}
+          : 'unavailable'}
       </div>
-      {neonName && neonName !== name && <div className={styles.muted}>NEON name {neonName}</div>}
-      {change.reason && <div>{change.reason}</div>}
+      {neonName && neonName.trim() !== name.trim() && <div className={styles.muted}>NEON name {neonName}</div>}
+      {change.reason && !reasonShownInAudit && <div>{change.reason}</div>}
+      {audit.length > 0 && (
+        <table className={styles.changeAudit} aria-label={`Changes to ${name}`}>
+          <thead>
+            <tr><th scope="col">Field</th><th scope="col">Before</th><th scope="col">After</th></tr>
+          </thead>
+          <tbody>
+            {audit.map(({ field, label, before, after }) => (
+              <tr key={field}>
+                <th scope="row">{label}</th>
+                <td>{auditValue(before)}</td>
+                <td>{auditValue(after)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
     </li>
   );
 }
@@ -305,6 +361,16 @@ export default function TaxonomyEditorNeonSync({
               <dl className={styles.sourceDetails}>
                 <dt>API URL</dt>
                 <dd><ApiLink url={source.groupUrls?.[group] ?? source.endpoint} /></dd>
+                {allGroupsSelected && groupUrls.length > 0 && (
+                  <>
+                    <dt>Taxon group APIs</dt>
+                    <dd>
+                      <ul className={styles.groupLinks} aria-label="NEON API links by taxon group" role="list">
+                        {groupUrls.map(([item, url]) => <li key={item}><ApiLink url={url}>{groupName(item)}</ApiLink></li>)}
+                      </ul>
+                    </dd>
+                  </>
+                )}
                 <dt>{allGroupsSelected ? 'Last completed group sync' : 'Last completed sync'}</dt>
                 <dd>
                   {dates?.lastSyncedAt
@@ -312,14 +378,6 @@ export default function TaxonomyEditorNeonSync({
                     : <span className={styles.muted}>No completed sync recorded</span>}
                 </dd>
               </dl>
-              {allGroupsSelected && groupUrls.length > 0 && (
-                <details className={styles.disclosure}>
-                  <summary>API links by taxon group</summary>
-                  <ul className={styles.groupLinks} aria-label="NEON API links by taxon group" role="list">
-                    {groupUrls.map(([item, url]) => <li key={item}><ApiLink url={url}>{groupName(item)}</ApiLink></li>)}
-                  </ul>
-                </details>
-              )}
               <p className={styles.muted}>
                 Sync reads up to {source.pageSize} records per request and compares update dates by taxon group and code.
               </p>
