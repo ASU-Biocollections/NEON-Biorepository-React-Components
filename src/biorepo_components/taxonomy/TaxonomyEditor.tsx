@@ -4,7 +4,9 @@ import React, {
   useCallback, useEffect, useId, useRef, useState,
 } from 'react';
 import Add from '@mui/icons-material/Add';
+import Close from '@mui/icons-material/Close';
 import Refresh from '@mui/icons-material/Refresh';
+import IconButton from '@mui/material/IconButton';
 import {
   messageFor, read, readTaxon, write,
 } from './TaxonomyEditorApi';
@@ -49,6 +51,26 @@ type TaxonomyUpdate = { kind: 'refresh'; rootTid: number; datasetKey?: string | 
 
 function titleForSector(sector: Sector) {
   return sector.rootName || (sector.rootTid ? `Taxon ${sector.rootTid}` : 'Backbone');
+}
+
+function EditorMessage({ message, role, onDismiss }: {
+  message: string; role: 'alert' | 'status'; onDismiss: () => void;
+}) {
+  const isError = role === 'alert';
+  return (
+    <div className={`${isError ? styles.error : styles.notice} ${styles.dismissible}`}>
+      <span role={role}>{message}</span>
+      <IconButton
+        aria-label={isError ? 'Dismiss error' : 'Dismiss notification'}
+        color="inherit"
+        onClick={onDismiss}
+        size="small"
+        sx={{ flexShrink: 0 }}
+      >
+        <Close fontSize="small" />
+      </IconButton>
+    </div>
+  );
 }
 
 export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorProps) {
@@ -201,18 +223,22 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     }
   }
 
-  function saveSource(tid: number, dataset = sourceDataset) {
-    if (!dataset) return;
+  function writeSource(tid: number, dataset: SourceDataset) {
+    return write<Sector>(apiUrl, csrfToken, 'save-source', {
+      rootTid: tid,
+      datasetKey: dataset.datasetKey,
+      label: dataset.label,
+      sourceRootId: tid ? sourceRootId : undefined,
+    });
+  }
+
+  function saveSource(tid: number) {
+    if (!sourceDataset) return;
     mutate(async () => {
-      await write<Sector>(apiUrl, csrfToken, 'save-source', {
-        rootTid: tid,
-        datasetKey: dataset.datasetKey,
-        label: dataset.label,
-        sourceRootId: tid ? sourceRootId : undefined,
-      });
+      await writeSource(tid, sourceDataset);
       setNotice(
         tid ? 'Source assignment saved. Refresh this sector to update its classification.'
-          : 'Backbone source saved. Apply the release or refresh the backbone to update the tree.',
+          : 'Backbone source saved. Refresh the backbone from Sectors to update the tree.',
       );
       refreshView();
     });
@@ -231,7 +257,10 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   }
 
   function runUpdates(
-    updates: TaxonomyUpdate[], { runId, openHistory = true }: { runId?: number; openHistory?: boolean } = {},
+    updates: TaxonomyUpdate[],
+    { runId, openHistory = true, backbone }: {
+      runId?: number; openHistory?: boolean; backbone?: SourceDataset;
+    } = {},
   ) {
     if (!updates.length) return;
     mutate(async () => {
@@ -242,6 +271,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       let changed = 0;
       let unresolved = 0;
       try {
+        if (backbone) await writeSource(0, backbone);
         for (const update of updates) {
           const action = update.kind === 'neon' ? 'import-neon' : 'refresh';
           const fields = update.kind === 'neon' ? { group: update.group }
@@ -429,14 +459,10 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       </div>
 
       {error && (
-        <p className={styles.error} role="alert">
-          {error}
-        </p>
+        <EditorMessage message={error} role="alert" onDismiss={() => setError('')} />
       )}
       {notice && (
-        <p className={styles.notice} role="status">
-          {notice}
-        </p>
+        <EditorMessage message={notice} role="status" onDismiss={() => setNotice('')} />
       )}
       {running && (
         <div className={styles.notice}>
@@ -742,8 +768,10 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           revision={revision}
           busy={busy}
           toolbarTarget={toolbarTarget}
-          onSave={(dataset) => saveSource(0, dataset)}
-          onRefresh={(datasetKey) => runUpdates([{ kind: 'refresh', rootTid: 0, datasetKey }])}
+          onApply={(dataset, configuredKey) => runUpdates(
+            [{ kind: 'refresh', rootTid: 0, datasetKey: dataset.datasetKey }],
+            { openHistory: false, backbone: dataset.datasetKey === configuredKey ? undefined : dataset },
+          )}
         />
       )}
 

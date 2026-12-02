@@ -229,6 +229,8 @@
 }
 
 .error { background: #fff0ed; border-color: #b32f23; color: #812419; }
+.dismissible { align-items: center; display: flex; gap: 8px; justify-content: space-between; }
+.dismissible > span { min-width: 0; overflow-wrap: anywhere; }
 .panel > .error { margin: 0 12px 9px; }
 
 .dialog {

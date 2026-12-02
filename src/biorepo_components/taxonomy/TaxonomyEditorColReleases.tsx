@@ -25,8 +25,7 @@ interface ColReleasesProps {
   revision: number;
   busy: boolean;
   toolbarTarget: HTMLDivElement | null;
-  onSave: (dataset: SourceDataset) => void;
-  onRefresh: (datasetKey: string) => void;
+  onApply: (dataset: SourceDataset, configuredKey?: string) => void;
 }
 
 const pageSize = 25;
@@ -42,28 +41,27 @@ function releaseLabel(release: ColRelease) {
 }
 
 export default function TaxonomyEditorColReleases({
-  apiUrl, revision, busy, toolbarTarget, onSave, onRefresh,
+  apiUrl, revision, busy, toolbarTarget, onApply,
 }: ColReleasesProps) {
   const [offset, setOffset] = useState(0);
-  const [reload, setReload] = useState(0);
   const [release, setRelease] = useState<ColRelease>();
   const [result, setResult] = useState<{
-    offset: number; revision: number; reload: number; data?: ColReleases; error?: string;
+    offset: number; revision: number; data?: ColReleases; error?: string;
   }>();
 
   useEffect(() => {
     const controller = new AbortController();
     read<ColReleases>(apiUrl, 'col-releases', { limit: pageSize, offset }, { signal: controller.signal })
       .then((data) => {
-        if (!controller.signal.aborted) setResult({ offset, revision, reload, data });
+        if (!controller.signal.aborted) setResult({ offset, revision, data });
       })
       .catch((err) => {
-        if (!controller.signal.aborted) setResult({ offset, revision, reload, error: messageFor(err) });
+        if (!controller.signal.aborted) setResult({ offset, revision, error: messageFor(err) });
       });
     return () => controller.abort();
-  }, [apiUrl, offset, reload, revision]);
+  }, [apiUrl, offset, revision]);
 
-  const ready = result?.offset === offset && result.revision === revision && result.reload === reload;
+  const ready = result?.offset === offset && result.revision === revision;
   const data = ready ? result.data : undefined;
   const error = ready ? result.error : undefined;
   const current = data?.current;
@@ -88,32 +86,14 @@ export default function TaxonomyEditorColReleases({
         <h2 className={styles.panelTitle}>Catalogue of Life releases</h2>
       </div>
       {toolbarTarget && createPortal(
-        <>
-          <button
-            type="button"
-            className={styles.button}
-            onClick={() => setReload((value) => value + 1)}
-            disabled={busy || !ready}
-          >
-            Check for updates
-          </button>
-          <button
-            type="button"
-            className={styles.primary}
-            disabled={busy || !data || !selected || selected.datasetKey === current?.datasetKey}
-            onClick={() => { if (selected) onSave(selected); }}
-          >
-            Set backbone release
-          </button>
-          <button
-            type="button"
-            className={styles.button}
-            onClick={() => { if (currentRelease) onRefresh(currentRelease.datasetKey); }}
-            disabled={busy || !currentRelease || selected?.datasetKey !== current?.datasetKey}
-          >
-            Apply backbone release
-          </button>
-        </>,
+        <button
+          type="button"
+          className={styles.primary}
+          disabled={busy || !data || !selected}
+          onClick={() => { if (selected) onApply(selected, current?.datasetKey); }}
+        >
+          Apply backbone release
+        </button>,
         toolbarTarget,
       )}
       <div className={styles.panelBody}>
@@ -168,7 +148,6 @@ export default function TaxonomyEditorColReleases({
                 </button>
               </div>
             )}
-            <p className={styles.muted}>Set a release, then apply it to refresh the tree.</p>
           </>
         )}
       </div>
