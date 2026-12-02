@@ -53,6 +53,8 @@ function titleForSector(sector: Sector) {
 
 export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorProps) {
   const groupId = useId();
+  const syncFormId = useId();
+  const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
   const [tab, setTab] = useState<Tab>('Assembly');
   const [assemblyMode, setAssemblyMode] = useState<AssemblyMode>('modify');
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -336,26 +338,73 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   return (
     <div className={styles.editor}>
       <div className={styles.toolbar}>
-        {tab === 'Assembly' && (
-          <div className={styles.assemblyModes} role="group" aria-label="Assembly mode">
+        <div
+          ref={setToolbarTarget}
+          className={styles.toolbarActions}
+          role="group"
+          aria-label={tab === 'Assembly' ? 'Assembly mode' : `${tab} actions`}
+        >
+          {tab === 'Assembly' && (
+            <>
+              <button
+                type="button"
+                className={styles.button}
+                aria-pressed={assemblyMode === 'modify'}
+                onClick={() => setAssemblyMode('modify')}
+              >
+                Modify tree
+              </button>
+              <button
+                type="button"
+                className={styles.button}
+                aria-pressed={assemblyMode === 'sectors'}
+                onClick={() => setAssemblyMode('sectors')}
+              >
+                Add sectors
+              </button>
+            </>
+          )}
+          {tab === 'Sectors' && (
             <button
               type="button"
               className={styles.button}
-              aria-pressed={assemblyMode === 'modify'}
-              onClick={() => setAssemblyMode('modify')}
+              disabled={busy}
+              onClick={rebuild}
             >
-              Modify tree
+              Rebuild hierarchy
             </button>
+          )}
+          {tab === 'NEON Sync' && (
             <button
-              type="button"
-              className={styles.button}
-              aria-pressed={assemblyMode === 'sectors'}
-              onClick={() => setAssemblyMode('sectors')}
+              type="submit"
+              form={syncFormId}
+              className={styles.primary}
+              disabled={busy || !backendGroups?.length}
             >
-              Add sectors
+              Sync NEON names
             </button>
-          </div>
-        )}
+          )}
+          {tab === 'Sources' && (
+            <>
+              <button
+                type="button"
+                className={styles.button}
+                disabled={!sourceDataset}
+                onClick={() => setTab('Assembly')}
+              >
+                Browse source
+              </button>
+              <button
+                type="button"
+                className={styles.primary}
+                disabled={busy || !sourceDataset}
+                onClick={() => saveSource(0)}
+              >
+                Use as backbone
+              </button>
+            </>
+          )}
+        </div>
         <div className={styles.toolbarNavigation}>
           <nav className={styles.nav} aria-label="Taxonomy management">
             {tabs.map((item) => (
@@ -418,7 +467,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         <>
           <div className={styles.assemblyWorkspace}>
             <section className={styles.assemblyPane} aria-label="Biorepository assembly">
-              <div className={styles.assemblyHeading}>
+              <div className={styles.sectionHeading}>
                 <h2 className={styles.panelTitle}>Biorepository assembly</h2>
                 <div className={styles.actions}>
                   <button
@@ -448,7 +497,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               />
             </section>
             <section className={`${styles.assemblyPane} ${styles.assemblySource}`} aria-label="Source taxonomy">
-              <div className={styles.assemblyHeading}>
+              <div className={styles.sectionHeading}>
                 <div className={styles.actions}>
                   <h2 className={styles.panelTitle}>{sourceDataset?.label ?? 'Source taxonomy'}</h2>
                   {sourceDataset && (
@@ -609,16 +658,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
 
       {tab === 'Sectors' && (
         <section className={styles.panel} aria-label="Taxonomy sectors">
-          <div className={styles.panelHeader}>
+          <div className={styles.sectionHeading}>
             <h2 className={styles.panelTitle}>Sectors</h2>
-            <button
-              type="button"
-              className={styles.button}
-              disabled={busy}
-              onClick={rebuild}
-            >
-              Rebuild hierarchy
-            </button>
           </div>
           <div className={styles.panelBody}>
             {sourceError && (
@@ -700,6 +741,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           apiUrl={apiUrl}
           revision={revision}
           busy={busy}
+          toolbarTarget={toolbarTarget}
           onSave={(dataset) => saveSource(0, dataset)}
           onRefresh={(datasetKey) => runUpdates([{ kind: 'refresh', rootTid: 0, datasetKey }])}
         />
@@ -708,10 +750,11 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       {tab === 'NEON Sync' && (
         <div className={`${styles.workspace} ${styles.neonWorkspace}`}>
           <section className={styles.panel} aria-label="Import NEON taxon names">
-            <div className={styles.panelHeader}>
+            <div className={styles.sectionHeading}>
               <h2 className={styles.panelTitle}>Sync NEON taxon names</h2>
             </div>
             <form
+              id={syncFormId}
               className={styles.panelBody}
               onSubmit={(event) => {
                 event.preventDefault();
@@ -739,11 +782,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   ))}
                 </select>
               </label>
-              <div>
-                <button type="submit" className={styles.primary} disabled={busy || !backendGroups?.length}>
-                  Sync NEON names
-                </button>
-              </div>
             </form>
           </section>
           <TaxonomyEditorNeonNames
@@ -757,36 +795,19 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
 
       {tab === 'Sources' && (
         <section className={styles.panel} aria-label="Other ChecklistBank data sources">
-          <div className={styles.panelHeader}>
+          <div className={styles.sectionHeading}>
             <h2 className={styles.panelTitle}>Other ChecklistBank datasets</h2>
           </div>
           <div className={styles.panelBody}>
             {datasetPicker}
             {sourceDataset && (
-              <div className={styles.actions}>
-                <span>
-                  {sourceDataset.label}
-                  {' '}
-                  <span className={styles.muted}>
-                    {sourceDataset.version || sourceDataset.datasetKey}
-                  </span>
+              <p>
+                {sourceDataset.label}
+                {' '}
+                <span className={styles.muted}>
+                  {sourceDataset.version || sourceDataset.datasetKey}
                 </span>
-                <button
-                  type="button"
-                  className={styles.button}
-                  onClick={() => setTab('Assembly')}
-                >
-                  Browse source
-                </button>
-                <button
-                  type="button"
-                  className={styles.primary}
-                  disabled={busy}
-                  onClick={() => saveSource(0)}
-                >
-                  Use as backbone
-                </button>
-              </div>
+              </p>
             )}
           </div>
         </section>
@@ -796,6 +817,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         <TaxonomyEditorHistory
           apiUrl={apiUrl}
           revision={revision}
+          toolbarTarget={toolbarTarget}
           selectedRunId={selectedRunId}
           onSelect={setSelectedRunId}
           busy={busy}

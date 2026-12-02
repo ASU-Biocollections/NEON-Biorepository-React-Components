@@ -62,7 +62,7 @@ export default function TaxonomyEditorNeonNames({ apiUrl, revision, busy, onPlac
 
   return (
     <section className={styles.panel} aria-label="NEON names awaiting placement">
-      <div className={styles.panelHeader}>
+      <div className={styles.sectionHeading}>
         <h2 className={styles.panelTitle}>NEON names awaiting placement</h2>
       </div>
       <div className={styles.panelBody}>

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { messageFor, read } from './TaxonomyEditorApi';
 import styles from './TaxonomyEditor.module.css';
 
@@ -109,6 +110,7 @@ function ChangeState({ state }: { state?: Record<string, unknown> | null }) {
 interface HistoryProps {
   apiUrl: string;
   revision: number;
+  toolbarTarget: HTMLDivElement | null;
   selectedRunId: number | null;
   onSelect: (runId: number | null) => void;
   onOpenTaxon: (tid: number) => void;
@@ -120,6 +122,7 @@ interface HistoryProps {
 export default function TaxonomyEditorHistory({
   apiUrl,
   revision,
+  toolbarTarget,
   selectedRunId,
   onSelect,
   onOpenTaxon,
@@ -219,8 +222,10 @@ export default function TaxonomyEditorHistory({
 
   return (
     <section className={styles.panel} aria-label="Taxonomy update history">
-      <div className={styles.panelHeader}>
+      <div className={styles.sectionHeading}>
         <h2 className={styles.panelTitle}>Update history</h2>
+      </div>
+      {toolbarTarget && createPortal(
         <button
           type="button"
           className={styles.button}
@@ -228,8 +233,9 @@ export default function TaxonomyEditorHistory({
           onClick={() => setReload((n) => n + 1)}
         >
           Reload history
-        </button>
-      </div>
+        </button>,
+        toolbarTarget,
+      )}
       <div className={styles.panelBody}>
         {listError && (
           <p className={styles.error} role="alert">

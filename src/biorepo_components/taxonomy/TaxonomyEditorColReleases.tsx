@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { messageFor, read } from './TaxonomyEditorApi';
 import type { Page, Sector, SourceDataset } from './TaxonomyEditorApi';
 import type { TaxonomyRun } from './TaxonomyEditorHistory';
@@ -23,6 +24,7 @@ interface ColReleasesProps {
   apiUrl: string;
   revision: number;
   busy: boolean;
+  toolbarTarget: HTMLDivElement | null;
   onSave: (dataset: SourceDataset) => void;
   onRefresh: (datasetKey: string) => void;
 }
@@ -40,7 +42,7 @@ function releaseLabel(release: ColRelease) {
 }
 
 export default function TaxonomyEditorColReleases({
-  apiUrl, revision, busy, onSave, onRefresh,
+  apiUrl, revision, busy, toolbarTarget, onSave, onRefresh,
 }: ColReleasesProps) {
   const [offset, setOffset] = useState(0);
   const [reload, setReload] = useState(0);
@@ -82,17 +84,38 @@ export default function TaxonomyEditorColReleases({
 
   return (
     <section className={styles.panel} aria-label="Catalogue of Life releases">
-      <div className={styles.panelHeader}>
+      <div className={styles.sectionHeading}>
         <h2 className={styles.panelTitle}>Catalogue of Life releases</h2>
-        <button
-          type="button"
-          className={styles.button}
-          onClick={() => setReload((value) => value + 1)}
-          disabled={busy || !ready}
-        >
-          Check for updates
-        </button>
       </div>
+      {toolbarTarget && createPortal(
+        <>
+          <button
+            type="button"
+            className={styles.button}
+            onClick={() => setReload((value) => value + 1)}
+            disabled={busy || !ready}
+          >
+            Check for updates
+          </button>
+          <button
+            type="button"
+            className={styles.primary}
+            disabled={busy || !data || !selected || selected.datasetKey === current?.datasetKey}
+            onClick={() => { if (selected) onSave(selected); }}
+          >
+            Set backbone release
+          </button>
+          <button
+            type="button"
+            className={styles.button}
+            onClick={() => { if (currentRelease) onRefresh(currentRelease.datasetKey); }}
+            disabled={busy || !currentRelease || selected?.datasetKey !== current?.datasetKey}
+          >
+            Apply backbone release
+          </button>
+        </>,
+        toolbarTarget,
+      )}
       <div className={styles.panelBody}>
         {!ready && <p role="status">Checking releases…</p>}
         {error && <p className={styles.error} role="alert">{error}</p>}
@@ -145,24 +168,6 @@ export default function TaxonomyEditorColReleases({
                 </button>
               </div>
             )}
-            <div className={styles.actions}>
-              <button
-                type="button"
-                className={styles.primary}
-                disabled={busy || !selected || selected.datasetKey === current?.datasetKey}
-                onClick={() => { if (selected) onSave(selected); }}
-              >
-                Set backbone release
-              </button>
-              <button
-                type="button"
-                className={styles.button}
-                onClick={() => { if (currentRelease) onRefresh(currentRelease.datasetKey); }}
-                disabled={busy || !currentRelease || selected?.datasetKey !== current?.datasetKey}
-              >
-                Apply backbone release
-              </button>
-            </div>
             <p className={styles.muted}>Set a release, then apply it to refresh the tree.</p>
           </>
         )}
