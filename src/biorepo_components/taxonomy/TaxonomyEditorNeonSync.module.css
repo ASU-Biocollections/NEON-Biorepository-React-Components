@@ -67,7 +67,7 @@
 }
 .activityRow { align-items: start; display: flex; flex-wrap: wrap; gap: 6px 12px; }
 .status { align-items: flex-start; display: flex; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
-.muted, .history { color: var(--tax-muted); }
+.muted { color: var(--tax-muted); }
 .activity .pause { min-height: 26px; padding: 2px 8px; }
 
 .activitySection {
@@ -120,17 +120,6 @@
 .sync .activity .disclosure p, .pagination { margin-inline-start: 16px; }
 .pagination { align-items: center; display: flex; flex-wrap: wrap; gap: 5px 8px; padding-block: 4px; }
 .activity .compactButton { min-height: 26px; padding: 2px 8px; }
-
-.sync .history {
-  display: grid;
-  gap: 3px;
-  list-style: disc;
-  margin: 0;
-  overflow-wrap: anywhere;
-  padding-inline-start: 20px;
-}
-
-.sync .activity ul.history > li { color: inherit; font: inherit; }
 
 .spinner {
   animation: spin 800ms linear infinite;

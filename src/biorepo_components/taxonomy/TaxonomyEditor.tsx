@@ -38,7 +38,7 @@ import TaxonomyExplorer from './TaxonomyExplorer';
 import styles from './TaxonomyEditor.module.css';
 
 const tabs = ['Assembly', 'Sectors', 'NEON Sync', 'CoL Versions', 'Sources', 'History'] as const;
-const allGroups = 'all';
+const allGroups = 'ALL';
 
 interface EditorProps {
   apiUrl: string;
@@ -54,6 +54,7 @@ type TaxonomyUpdate = { kind: 'refresh'; rootTid: number; datasetKey?: string | 
   | { kind: 'map'; rootTid: number; datasetKey?: string | null; sourceRootId?: string | null }
   | { kind: 'neon'; group: string };
 const updateActions = { refresh: 'refresh', map: 'map-unplaced', neon: 'import-neon' } as const;
+type UpdateRun = TaxonomyRun & { neonRequest?: NeonSyncRequest; neonRuns?: NeonSyncRun[] };
 
 function titleForSector(sector: Sector) {
   return sector.rootName || (sector.rootTid ? `Taxon ${sector.rootTid}` : 'Backbone');
@@ -267,96 +268,75 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     });
   }
 
-  function runUpdates(
-    updates: TaxonomyUpdate[],
+  function runUpdate(
+    update: TaxonomyUpdate,
     { runId, openHistory = true, backbone }: {
       runId?: number; openHistory?: boolean; backbone?: SourceDataset;
     } = {},
   ) {
-    if (!updates.length) return;
     mutate(async () => {
       stopAfterBatch.current = false;
-      const isNeon = updates[0].kind === 'neon';
-      let run: (TaxonomyRun & { neonRequest?: NeonSyncRequest }) | undefined;
+      const isNeon = update.kind === 'neon';
+      const action = updateActions[update.kind];
+      const fields = update.kind === 'neon' ? { group: update.group }
+        : {
+          rootTid: update.rootTid,
+          datasetKey: update.datasetKey ?? undefined,
+          sourceRootId: update.kind === 'map' ? update.sourceRootId ?? undefined : undefined,
+        };
+      let run: UpdateRun | undefined;
       let batchRunId = runId;
-      let complete = 0;
-      let processed = 0;
-      let changed = 0;
-      let unresolved = 0;
-      let groupHistory: string[] = [];
       const neonRequests: NeonSyncRequest[] = [];
-      const neonRuns = new Map<string, NeonSyncRun>();
       const showNeonActivity = (activity: NeonSyncActivity) => setNeonActivity({
-        ...activity, history: groupHistory, requests: [...neonRequests], runs: Array.from(neonRuns.values()),
+        ...activity,
+        requests: [...neonRequests],
+        runs: run?.neonRuns ?? (run?.group ? [{ ...run, group: run.group }] : []),
       });
       try {
         if (backbone) await writeSource(0, backbone);
-        for (const update of updates) {
-          const action = updateActions[update.kind];
-          const fields = update.kind === 'neon' ? { group: update.group }
-            : {
-              rootTid: update.rootTid,
-              datasetKey: update.datasetKey ?? undefined,
-              sourceRootId: update.kind === 'map' ? update.sourceRootId ?? undefined : undefined,
-            };
-          const neonGroup = update.kind === 'neon' ? update.group.replaceAll('_', ' ') : undefined;
-          if (neonGroup) {
-            showNeonActivity({
-              running: true,
-              message: batchRunId ? `Resuming ${neonGroup} sync…` : `Contacting NEON for ${neonGroup} names…`,
-            });
-          }
-          do {
-            // Each request advances the run created by the previous request.
-            // eslint-disable-next-line no-await-in-loop
-            run = await write<TaxonomyRun & { neonRequest?: NeonSyncRequest }>(
-              apiUrl, csrfToken, action, { ...fields, runId: batchRunId },
-            );
-            batchRunId = run.runId;
-            setRunning(run);
-            if (update.kind === 'neon') {
-              if (run.neonRequest) neonRequests.push(run.neonRequest);
-              neonRuns.set(update.group, { ...run, group: update.group });
-              if (run.status === 'running') {
-                showNeonActivity({
-                  running: true,
-                  pausing: stopAfterBatch.current,
-                  message: stopAfterBatch.current ? 'Pausing after the current batch…' : `Checking ${neonGroup} names…`,
-                  detail: neonCounts(run),
-                });
-              }
-            }
-            if (run.status === 'running' && !stopAfterBatch.current) {
-              // eslint-disable-next-line no-await-in-loop
-              await new Promise<void>((resolve) => { setTimeout(resolve, 200); });
-            }
-          } while (run.status === 'running' && !stopAfterBatch.current);
-          processed += run.processed ?? 0;
-          changed += run.changed ?? 0;
-          unresolved += run.unresolved ?? 0;
-          if (run.status === 'complete') {
-            complete++;
-            if (neonGroup) groupHistory = [...groupHistory, `${neonGroup} complete. ${neonCounts(run)}`];
-          }
-          if (run.status !== 'complete' || stopAfterBatch.current) {
-            break;
-          }
-          batchRunId = undefined;
+        if (update.kind === 'neon') {
+          const scope = update.group === allGroups ? 'all taxon groups' : update.group.replaceAll('_', ' ');
+          showNeonActivity({
+            running: true,
+            message: runId ? `Resuming NEON sync for ${scope}…` : `Contacting NEON for ${scope}…`,
+          });
         }
-
-        const counts = `${changed} changed, ${unresolved} unresolved`;
-        if (run) {
-          const message = run.status === 'running' ? 'Update paused. Resume this run from History.'
-            : updates.length > 1 ? `NEON sync finished for ${complete} of ${updates.length} groups.`
-              : `${runLabel(run)} ${run.status}.`;
+        do {
+          // Each request advances the run created by the previous request.
+          // eslint-disable-next-line no-await-in-loop
+          run = await write<UpdateRun>(apiUrl, csrfToken, action, { ...fields, runId: batchRunId });
+          batchRunId = run.runId;
+          setRunning(run);
           if (isNeon) {
-            showNeonActivity({
-              running: false, message, detail: neonCounts({ processed, changed, unresolved }),
-            });
+            if (run.neonRequest) neonRequests.push(run.neonRequest);
+            if (run.status === 'running') {
+              const currentGroup = run.neonRequest?.group ?? run.group;
+              showNeonActivity({
+                running: true,
+                pausing: stopAfterBatch.current,
+                message: stopAfterBatch.current ? 'Pausing after the current batch…'
+                  : currentGroup && currentGroup !== allGroups
+                    ? `Checking ${currentGroup.replaceAll('_', ' ')} names…` : 'Checking NEON names…',
+                detail: neonCounts(run),
+              });
+            }
           }
-          if (!isNeon || tab !== 'NEON Sync') {
-            setNotice(run.status === 'running' ? message : `${message} ${counts}.`);
+          if (run.status === 'running' && !stopAfterBatch.current) {
+            // eslint-disable-next-line no-await-in-loop
+            await new Promise<void>((resolve) => { setTimeout(resolve, 200); });
           }
+        } while (run.status === 'running' && !stopAfterBatch.current);
+
+        const counts = `${run.changed ?? 0} changed, ${run.unresolved ?? 0} unresolved`;
+        const message = run.status === 'running' ? 'Update paused. Resume this run from History.'
+          : run.status === 'complete' && run.group === allGroups
+            ? `NEON sync finished for all ${run.neonRuns?.length ?? 0} groups.`
+            : `${runLabel(run)} ${run.status}.`;
+        if (isNeon) {
+          showNeonActivity({ running: false, message, detail: neonCounts(run) });
+        }
+        if (!isNeon || tab !== 'NEON Sync') {
+          setNotice(run.status === 'running' ? message : `${message} ${counts}.`);
         }
       } catch (err) {
         if (isNeon) {
@@ -387,15 +367,15 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
 
   function resumeUpdate(run: TaxonomyRun) {
     if (run.kind === 'neon' && run.group) {
-      runUpdates([{ kind: 'neon', group: run.group }], { runId: run.runId });
+      runUpdate({ kind: 'neon', group: run.group }, { runId: run.runId });
     } else if (run.kind === 'map') {
-      runUpdates([{
+      runUpdate({
         kind: 'map', rootTid: run.rootTid ?? 0, datasetKey: run.datasetKey, sourceRootId: run.sourceRootId,
-      }], { runId: run.runId });
+      }, { runId: run.runId });
     } else if (run.kind === 'refresh') {
-      runUpdates([{
+      runUpdate({
         kind: 'refresh', rootTid: run.rootTid ?? 0, datasetKey: run.datasetKey,
-      }], { runId: run.runId });
+      }, { runId: run.runId });
     }
   }
 
@@ -440,7 +420,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const sectorTarget = selected && selected.acceptedTid === selected.tid && selected.status !== 'unplaced'
     ? selected.tid : undefined;
   const neonGroups = neonSource ? Object.keys(neonSource.groups) : undefined;
-  const backendGroups = group === allGroups ? neonGroups : neonGroups?.filter((item) => item === group);
+  const canSyncNeon = neonGroups?.length && (group === allGroups || neonGroups.includes(group));
   const datasetPicker = (
     <TaxonomyEditorDatasetPicker
       apiUrl={apiUrl}
@@ -507,7 +487,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               type="submit"
               form={syncFormId}
               className={styles.primary}
-              disabled={busy || !backendGroups?.length}
+              disabled={busy || !canSyncNeon}
             >
               Sync NEON names
             </button>
@@ -826,9 +806,9 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                               <button
                                 type="button"
                                 className={styles.primary}
-                                onClick={() => runUpdates([{
+                                onClick={() => runUpdate({
                                   kind: 'refresh', rootTid: sector.rootTid, datasetKey: sector.datasetKey,
-                                }])}
+                                })}
                                 disabled={busy}
                               >
                                 {sector.rootTid ? 'Refresh sector' : 'Refresh backbone'}
@@ -865,8 +845,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           revision={revision}
           busy={busy}
           toolbarTarget={toolbarTarget}
-          onApply={(dataset, configuredKey) => runUpdates(
-            [{ kind: 'refresh', rootTid: 0, datasetKey: dataset.datasetKey }],
+          onApply={(dataset, configuredKey) => runUpdate(
+            { kind: 'refresh', rootTid: 0, datasetKey: dataset.datasetKey },
             { openHistory: false, backbone: dataset.datasetKey === configuredKey ? undefined : dataset },
           )}
         />
@@ -884,8 +864,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           busy={busy}
           onGroupChange={setGroup}
           onSync={() => {
-            if (backendGroups?.length) {
-              runUpdates(backendGroups.map((item) => ({ kind: 'neon', group: item })), { openHistory: false });
+            if (canSyncNeon) {
+              runUpdate({ kind: 'neon', group }, { openHistory: false });
             }
           }}
           activity={neonActivity}
@@ -980,8 +960,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
             setDialog(null);
             setPendingPlacement(taxon);
           }}
-          onApply={({ datasetKey, rootTid, sourceRootId }) => runUpdates(
-            [{ kind: 'map', rootTid: rootTid ?? 0, datasetKey, sourceRootId }], { openHistory: false },
+          onApply={({ datasetKey, rootTid, sourceRootId }) => runUpdate(
+            { kind: 'map', rootTid: rootTid ?? 0, datasetKey, sourceRootId }, { openHistory: false },
           )}
           onPause={running?.kind === 'map' ? pauseUpdate : undefined}
           progress={running?.kind === 'map'

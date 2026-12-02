@@ -40,6 +40,13 @@ export interface Page<T> {
 
 type Params = Record<string, number | string | undefined | null>;
 
+type NeonNameSnapshot = { name?: unknown; verbatimName?: unknown };
+
+export function hasRedundantNeonName(snapshot?: NeonNameSnapshot | null) {
+  const comparableName = (value: unknown) => (typeof value === 'string' ? value.trim() : value ?? null);
+  return comparableName(snapshot?.name) === comparableName(snapshot?.verbatimName);
+}
+
 async function request<T>(url: URL, options?: RequestInit): Promise<T> {
   const response = await fetch(url, options);
   const payload = await response.json().catch(() => null);

@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { messageFor, read } from './TaxonomyEditorApi';
+import { hasRedundantNeonName, messageFor, read } from './TaxonomyEditorApi';
 import styles from './TaxonomyEditor.module.css';
 
 export interface TaxonomyRun {
@@ -14,6 +14,7 @@ export interface TaxonomyRun {
   datasetKey?: string | null;
   sourceRootId?: string | null;
   group?: string | null;
+  batchRunId?: number | null;
   actorUid?: number | null;
   baseVersion?: number | null;
   version?: number | null;
@@ -38,6 +39,7 @@ interface Change {
 interface RunDetails extends TaxonomyRun {
   changes: Change[];
   changeTotal: number;
+  neonRuns?: TaxonomyRun[];
 }
 
 interface RunList {
@@ -74,7 +76,10 @@ const CHANGE_FIELDS = {
 } as const;
 
 export function runLabel(run: TaxonomyRun) {
-  if (run.kind === 'neon') return `NEON import${run.group ? ` · ${run.group}` : ''}`;
+  if (run.kind === 'neon') {
+    const group = run.group === 'ALL' ? 'All taxon groups' : run.group;
+    return `NEON import${group ? ` · ${group}` : ''}`;
+  }
   if (run.kind === 'map') return 'Unmatched-name mapping';
   if (run.kind === 'edit') return 'Manual taxon edit';
   if (run.kind === 'remap') return 'Specimen remap';
@@ -96,10 +101,12 @@ function RunSource({ run }: { run: TaxonomyRun }) {
   );
 }
 
-function ChangeState({ state }: { state?: Record<string, unknown> | null }) {
+function ChangeState({ state, omitVerbatimName }: {
+  state?: Record<string, unknown> | null; omitVerbatimName: boolean;
+}) {
   if (!state) return null;
   return Object.entries(CHANGE_FIELDS).map(([key, label]) => {
-    if (!(key in state)) return null;
+    if (!(key in state) || (omitVerbatimName && key === 'verbatimName')) return null;
     const value = state[key];
     return (
       <div key={key}>
@@ -287,9 +294,9 @@ export default function TaxonomyEditorHistory({
                               onSelect(selectedRunId === run.runId ? null : run.runId);
                             }}
                           >
-                            Changes
+                            {run.kind === 'neon' && run.group === 'ALL' ? 'Group runs' : 'Changes'}
                           </button>
-                          {run.status === 'running' && ['refresh', 'neon', 'map'].includes(run.kind) && (
+                          {run.status === 'running' && !run.batchRunId && ['refresh', 'neon', 'map'].includes(run.kind) && (
                             <>
                               <button
                                 type="button"
@@ -347,7 +354,26 @@ export default function TaxonomyEditorHistory({
                 {details.datasetKey && <p><RunSource run={details} /></p>}
                 {details.actorUid != null && <p>Editor ID {details.actorUid}</p>}
                 {details.message && <p>{details.message}</p>}
-                {details.changes.length ? (
+                {details.neonRuns ? (
+                  <ul>
+                    {details.neonRuns.map((run) => (
+                      <li key={run.runId}>
+                        <button
+                          type="button"
+                          className={styles.nameButton}
+                          onClick={() => {
+                            setDetails(undefined);
+                            setDetailsError('');
+                            onSelect(run.runId);
+                          }}
+                        >
+                          {run.group}
+                        </button>
+                        {' · '}{run.status}
+                      </li>
+                    ))}
+                  </ul>
+                ) : details.changes.length ? (
                   <div className={styles.tableScroll}>
                     <table className={styles.table}>
                       <thead>
@@ -359,37 +385,40 @@ export default function TaxonomyEditorHistory({
                         </tr>
                       </thead>
                       <tbody>
-                        {details.changes.map((change) => (
-                          <tr key={change.id}>
-                            <td>
-                              {change.tid ? (
-                                <button
-                                  type="button"
-                                  className={styles.nameButton}
-                                  onClick={() => {
-                                    if (change.tid) onOpenTaxon(change.tid);
-                                  }}
-                                >
-                                  {change.name}
-                                </button>
-                              ) : (
-                                change.name
-                              )}
-                            </td>
-                            <td>
-                              {change.outcome}
-                              {change.reason && (
-                                <div className={styles.muted}>{change.reason}</div>
-                              )}
-                            </td>
-                            <td>
-                              <ChangeState state={change.before} />
-                            </td>
-                            <td>
-                              <ChangeState state={change.after} />
-                            </td>
-                          </tr>
-                        ))}
+                        {details.changes.map((change) => {
+                          const fromNeon = details.kind === 'neon';
+                          return (
+                            <tr key={change.id}>
+                              <td>
+                                {change.tid ? (
+                                  <button
+                                    type="button"
+                                    className={styles.nameButton}
+                                    onClick={() => {
+                                      if (change.tid) onOpenTaxon(change.tid);
+                                    }}
+                                  >
+                                    {change.name}
+                                  </button>
+                                ) : (
+                                  change.name
+                                )}
+                              </td>
+                              <td>
+                                {change.outcome}
+                                {change.reason && (
+                                  <div className={styles.muted}>{change.reason}</div>
+                                )}
+                              </td>
+                              <td>
+                                <ChangeState state={change.before} omitVerbatimName={fromNeon && hasRedundantNeonName(change.before)} />
+                              </td>
+                              <td>
+                                <ChangeState state={change.after} omitVerbatimName={fromNeon && hasRedundantNeonName(change.after)} />
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
                   </div>

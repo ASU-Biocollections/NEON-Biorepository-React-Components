@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useId, useState } from 'react';
-import { messageFor, read } from './TaxonomyEditorApi';
+import { hasRedundantNeonName, messageFor, read } from './TaxonomyEditorApi';
 import editorStyles from './TaxonomyEditor.module.css';
 import styles from './TaxonomyEditorNeonSync.module.css';
 
@@ -35,7 +35,6 @@ export interface NeonSyncActivity {
   running: boolean;
   message: string;
   detail?: string;
-  history?: string[];
   pausing?: boolean;
   requests?: NeonSyncRequest[];
   runs?: NeonSyncRun[];
@@ -146,7 +145,9 @@ function ChangeRow({ change, onOpenTaxon }: {
   const neonName = change.scientificName || change.after?.verbatimName;
   const assemblyName = change.tid && (change.assemblyName || change.after?.name || change.before?.name);
   const name = assemblyName || neonName || change.name || change.taxonCode || 'Unnamed NEON record';
+  const omitVerbatimName = hasRedundantNeonName(change.before) && hasRedundantNeonName(change.after);
   const audit = needsReview ? [] : auditFields.flatMap(([field, label]) => {
+    if (field === 'verbatimName' && omitVerbatimName) return [];
     const before = snapshotValue(change.before, field);
     const after = snapshotValue(change.after, field);
     return before === after ? [] : [{ field, label, before, after }];
@@ -300,7 +301,6 @@ export default function TaxonomyEditorNeonSync({
   const sourceTitleId = useId();
   const activityTitleId = useId();
   const canSync = !busy && Boolean(groups?.length);
-  const history = activity?.history;
   const groupUrls = Object.entries(source?.groupUrls ?? {});
   const requestsByGroup = new Map<string, NeonSyncRequest[]>();
   for (const request of activity?.requests ?? []) {
@@ -406,11 +406,6 @@ export default function TaxonomyEditorNeonSync({
             </button>
           )}
         </div>
-        {history && history.length > 0 && !activity?.runs?.length && (
-          <ul className={styles.history} aria-label="Completed sync activity">
-            {history.map((message) => <li key={message}>{message}</li>)}
-          </ul>
-        )}
         {requestsByGroup.size > 0 && (
           <div className={styles.activitySection}>
             <h3 className={styles.title}>API requests</h3>
