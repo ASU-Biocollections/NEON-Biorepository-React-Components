@@ -23,8 +23,8 @@
 }
 .sourceDetails dt { font-weight: 600; }
 .sourceDetails dd { margin: 0; overflow-wrap: anywhere; }
-.sync .source p { font: inherit; margin: 0; }
-.sync .source .muted { color: var(--tax-muted); }
+.sync :is(.activity, .source) p { font: inherit; margin: 0; }
+.sync :is(.activity, .source) .muted { color: var(--tax-muted); }
 
 .activity {
   border-block-start: 1px solid var(--tax-border);
@@ -44,6 +44,39 @@
 .status { align-items: flex-start; display: flex; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .muted, .history { color: var(--tax-muted); }
 .activity .pause { min-height: 26px; padding: 2px 8px; }
+
+.activitySection {
+  border-block-start: 1px solid var(--tax-border);
+  display: grid;
+  gap: 5px;
+  margin-block-start: 4px;
+  padding-block-start: 8px;
+}
+
+.disclosure { min-width: 0; }
+.disclosure > summary { cursor: pointer; width: fit-content; }
+.disclosure > summary:focus-visible { outline: 2px solid var(--tax-primary); outline-offset: 2px; }
+
+.sync :is(.groupLinks, .requests, .changes) { margin: 5px 0; overflow-wrap: anywhere; }
+.sync .groupLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  list-style: none;
+  padding-inline-start: 16px;
+}
+
+.sync .requests { padding-inline-start: 24px; }
+.sync .changes { list-style: none; padding-inline-start: 16px; }
+.sync .source .disclosure ul > li, .sync .activity .disclosure :is(ol, ul) > li { color: inherit; font: inherit; }
+
+.change { border-block-start: 1px solid var(--tax-border); padding-block: 5px; }
+.changeName { align-items: baseline; display: flex; flex-wrap: wrap; font-weight: 600; gap: 2px 8px; }
+.changeName span { font-size: 13px; font-weight: 400; }
+.review { color: #78531a; font-weight: 600; }
+.sync .activity .disclosure p, .pagination { margin-inline-start: 16px; }
+.pagination { align-items: center; display: flex; flex-wrap: wrap; gap: 5px 8px; padding-block: 4px; }
+.activity .compactButton { min-height: 26px; padding: 2px 8px; }
 
 .sync .history {
   display: grid;

@@ -27,7 +27,9 @@ import {
 import TaxonomyEditorColReleases from './TaxonomyEditorColReleases';
 import TaxonomyEditorMappingDialog from './TaxonomyEditorMappingDialog';
 import TaxonomyEditorNeonSync from './TaxonomyEditorNeonSync';
-import type { NeonSyncActivity, NeonSyncSource } from './TaxonomyEditorNeonSync';
+import type {
+  NeonSyncActivity, NeonSyncRequest, NeonSyncRun, NeonSyncSource,
+} from './TaxonomyEditorNeonSync';
 import TaxonomyEditorHistory, { runLabel } from './TaxonomyEditorHistory';
 import type { TaxonomyRun } from './TaxonomyEditorHistory';
 import TaxonomyEditorTree, { TaxonName } from './TaxonomyEditorTree';
@@ -275,13 +277,18 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     mutate(async () => {
       stopAfterBatch.current = false;
       const isNeon = updates[0].kind === 'neon';
-      let run: TaxonomyRun | undefined;
+      let run: (TaxonomyRun & { neonRequest?: NeonSyncRequest }) | undefined;
       let batchRunId = runId;
       let complete = 0;
       let processed = 0;
       let changed = 0;
       let unresolved = 0;
       let groupHistory: string[] = [];
+      const neonRequests: NeonSyncRequest[] = [];
+      const neonRuns = new Map<string, NeonSyncRun>();
+      const showNeonActivity = (activity: NeonSyncActivity) => setNeonActivity({
+        ...activity, history: groupHistory, requests: [...neonRequests], runs: Array.from(neonRuns.values()),
+      });
       try {
         if (backbone) await writeSource(0, backbone);
         for (const update of updates) {
@@ -294,26 +301,30 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
             };
           const neonGroup = update.kind === 'neon' ? update.group.replaceAll('_', ' ') : undefined;
           if (neonGroup) {
-            setNeonActivity({
+            showNeonActivity({
               running: true,
               message: batchRunId ? `Resuming ${neonGroup} sync…` : `Contacting NEON for ${neonGroup} names…`,
-              history: groupHistory,
             });
           }
           do {
             // Each request advances the run created by the previous request.
             // eslint-disable-next-line no-await-in-loop
-            run = await write<TaxonomyRun>(apiUrl, csrfToken, action, { ...fields, runId: batchRunId });
+            run = await write<TaxonomyRun & { neonRequest?: NeonSyncRequest }>(
+              apiUrl, csrfToken, action, { ...fields, runId: batchRunId },
+            );
             batchRunId = run.runId;
             setRunning(run);
-            if (neonGroup && run.status === 'running') {
-              setNeonActivity({
-                running: true,
-                pausing: stopAfterBatch.current,
-                message: stopAfterBatch.current ? 'Pausing after the current batch…' : `Checking ${neonGroup} names…`,
-                detail: neonCounts(run),
-                history: groupHistory,
-              });
+            if (update.kind === 'neon') {
+              if (run.neonRequest) neonRequests.push(run.neonRequest);
+              neonRuns.set(update.group, { ...run, group: update.group });
+              if (run.status === 'running') {
+                showNeonActivity({
+                  running: true,
+                  pausing: stopAfterBatch.current,
+                  message: stopAfterBatch.current ? 'Pausing after the current batch…' : `Checking ${neonGroup} names…`,
+                  detail: neonCounts(run),
+                });
+              }
             }
             if (run.status === 'running' && !stopAfterBatch.current) {
               // eslint-disable-next-line no-await-in-loop
@@ -339,8 +350,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
             : updates.length > 1 ? `NEON sync finished for ${complete} of ${updates.length} groups.`
               : `${runLabel(run)} ${run.status}.`;
           if (isNeon) {
-            setNeonActivity({
-              running: false, message, detail: neonCounts({ processed, changed, unresolved }), history: groupHistory,
+            showNeonActivity({
+              running: false, message, detail: neonCounts({ processed, changed, unresolved }),
             });
           }
           if (!isNeon || tab !== 'NEON Sync') {
@@ -349,8 +360,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         }
       } catch (err) {
         if (isNeon) {
-          setNeonActivity({
-            running: false, message: 'NEON sync stopped.', detail: messageFor(err), history: groupHistory,
+          showNeonActivity({
+            running: false, message: 'NEON sync stopped.', detail: messageFor(err),
           });
         }
         throw err;
@@ -649,6 +660,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                 <div>
                   <TaxonName node={selected} italicize />
                   {selected.source && <p className={styles.muted}>{selected.source}</p>}
+                  {selected.status === 'unplaced' && <p className={styles.muted}>Awaiting placement</p>}
                   {selected.editorialOverride && (
                     <p className={styles.muted}>Manual classification</p>
                   )}
@@ -862,6 +874,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
 
       {tab === 'NEON Sync' && (
         <TaxonomyEditorNeonSync
+          apiUrl={apiUrl}
           formId={syncFormId}
           group={group}
           allGroupsValue={allGroups}
@@ -877,6 +890,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           }}
           activity={neonActivity}
           onPause={pauseUpdate}
+          onOpenTaxon={showTaxonInAssembly}
         />
       )}
 

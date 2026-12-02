@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useId } from 'react';
+import React, { useEffect, useId, useState } from 'react';
+import { messageFor, read } from './TaxonomyEditorApi';
 import editorStyles from './TaxonomyEditor.module.css';
 import styles from './TaxonomyEditorNeonSync.module.css';
 
@@ -14,6 +15,24 @@ export interface NeonSyncSource {
   pageSize: number;
   all: NeonSyncDates;
   groups: Record<string, NeonSyncDates>;
+  groupUrls?: Record<string, string>;
+  recentRuns?: Record<string, NeonSyncRun>;
+}
+
+export interface NeonSyncRequest {
+  group: string;
+  url: string;
+  offset: number;
+  limit: number;
+  received?: number;
+}
+
+export interface NeonSyncRun {
+  runId: number;
+  group: string;
+  status: 'running' | 'complete' | 'cancelled' | 'stale' | 'failed';
+  changed?: number;
+  unresolved?: number;
 }
 
 export interface NeonSyncActivity {
@@ -22,6 +41,8 @@ export interface NeonSyncActivity {
   detail?: string;
   history?: string[];
   pausing?: boolean;
+  requests?: NeonSyncRequest[];
+  runs?: NeonSyncRun[];
 }
 
 interface NeonSyncProps {
@@ -37,6 +58,179 @@ interface NeonSyncProps {
   sourceError?: string;
   activity?: NeonSyncActivity;
   onPause?: () => void;
+  apiUrl?: string;
+  onOpenTaxon?: (tid: number) => void;
+}
+
+interface NeonSyncChange {
+  id: number;
+  tid?: number | null;
+  name: string;
+  outcome: string;
+  reason?: string | null;
+  scientificName?: string | null;
+  taxonCode?: string | null;
+  neonUpdateDate?: string | null;
+  before?: { name?: string | null } | null;
+  after?: { name?: string | null; verbatimName?: string | null } | null;
+}
+
+interface NeonSyncChangePage {
+  changes: NeonSyncChange[];
+  changeTotal: number;
+}
+
+const changePageSize = 40;
+const reviewOutcomes = new Set(['unmatched', 'ambiguous', 'blocked']);
+
+function groupName(group: string) {
+  return group.replaceAll('_', ' ');
+}
+
+function ApiLink({ url, children }: { url: string; children?: React.ReactNode }) {
+  return <a href={url} target="_blank" rel="noreferrer">{children ?? url}</a>;
+}
+
+function TaxonLink({ tid, name, onOpenTaxon }: {
+  tid: number; name: string; onOpenTaxon?: (tid: number) => void;
+}) {
+  const href = new URL(window.location.href);
+  href.searchParams.set('tid', String(tid));
+  return (
+    <a
+      href={href.href}
+      onClick={(event) => {
+        if (!onOpenTaxon || event.defaultPrevented || event.button !== 0
+          || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+        event.preventDefault();
+        onOpenTaxon(tid);
+      }}
+    >
+      {name}
+    </a>
+  );
+}
+
+function ChangeRow({ change, onOpenTaxon }: {
+  change: NeonSyncChange; onOpenTaxon?: (tid: number) => void;
+}) {
+  const needsReview = reviewOutcomes.has(change.outcome);
+  const result = needsReview ? 'Needs review' : change.outcome === 'added' ? 'Added' : 'Updated';
+  const neonName = change.scientificName || change.after?.verbatimName;
+  const assemblyName = change.tid && (change.after?.name || change.before?.name);
+  const name = assemblyName || neonName || change.name || change.taxonCode || 'Unnamed NEON record';
+  return (
+    <li className={styles.change}>
+      <div className={styles.changeName}>
+        {change.tid ? <TaxonLink tid={change.tid} name={name} onOpenTaxon={onOpenTaxon} /> : <strong>{name}</strong>}
+        {change.taxonCode && change.taxonCode !== name && <span className={styles.muted}>{change.taxonCode}</span>}
+      </div>
+      <div className={styles.muted}>
+        <span className={needsReview ? styles.review : undefined}>{result}</span>
+        {' · NEON update '}
+        {change.neonUpdateDate
+          ? <time dateTime={change.neonUpdateDate}>{change.neonUpdateDate}</time>
+          : 'date unavailable'}
+      </div>
+      {neonName && neonName !== name && <div className={styles.muted}>NEON name {neonName}</div>}
+      {change.reason && <div>{change.reason}</div>}
+    </li>
+  );
+}
+
+function RunChanges({ apiUrl, runId, onOpenTaxon }: {
+  apiUrl: string; runId: number; onOpenTaxon?: (tid: number) => void;
+}) {
+  const [offset, setOffset] = useState(0);
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{
+    offset: number; attempt: number; data?: NeonSyncChangePage; error?: string;
+  }>();
+
+  useEffect(() => {
+    const controller = new AbortController();
+    read<NeonSyncChangePage>(apiUrl, 'run', { runId, offset, limit: changePageSize }, { signal: controller.signal })
+      .then((data) => {
+        if (!controller.signal.aborted) setResult({ offset, attempt, data });
+      })
+      .catch((error) => {
+        if (!controller.signal.aborted) setResult({ offset, attempt, error: messageFor(error) });
+      });
+    return () => controller.abort();
+  }, [apiUrl, runId, offset, attempt]);
+
+  if (result?.offset !== offset || result.attempt !== attempt) {
+    return <p className={styles.muted} role="status">Loading names…</p>;
+  }
+
+  if (result.error) {
+    return (
+      <div className={styles.pagination}>
+        <span className={styles.error} role="alert">{result.error}</span>
+        <button
+          className={`${editorStyles.button} ${styles.compactButton}`}
+          type="button"
+          onClick={() => setAttempt((value) => value + 1)}
+        >
+          Retry
+        </button>
+      </div>
+    );
+  }
+
+  const changes = result.data?.changes ?? [];
+  const total = result.data?.changeTotal ?? 0;
+  const hasNext = offset + changes.length < total;
+  return (
+    <>
+      {changes.length > 0 ? (
+        <ul className={styles.changes} aria-label="Sync changes" role="list">
+          {changes.map((change) => <ChangeRow key={change.id} change={change} onOpenTaxon={onOpenTaxon} />)}
+        </ul>
+      ) : <p className={styles.muted}>No names were added, updated, or flagged for review.</p>}
+      {(offset > 0 || hasNext) && (
+        <nav className={styles.pagination} aria-label="Pages of sync changes">
+          <span className={styles.muted}>
+            {(offset + 1).toLocaleString()}–{(offset + changes.length).toLocaleString()} of {total.toLocaleString()}
+          </span>
+          <button
+            className={`${editorStyles.button} ${styles.compactButton}`}
+            type="button"
+            disabled={offset === 0}
+            onClick={() => setOffset((value) => value - changePageSize)}
+          >
+            Previous
+          </button>
+          <button
+            className={`${editorStyles.button} ${styles.compactButton}`}
+            type="button"
+            disabled={!hasNext}
+            onClick={() => setOffset((value) => value + changePageSize)}
+          >
+            Next
+          </button>
+        </nav>
+      )}
+    </>
+  );
+}
+
+function RunDisclosure({ apiUrl, run, inProgress, onOpenTaxon }: {
+  apiUrl: string; run: NeonSyncRun; inProgress: boolean; onOpenTaxon?: (tid: number) => void;
+}) {
+  const [viewed, setViewed] = useState(false);
+  return (
+    <details className={styles.disclosure} onToggle={(event) => { if (event.currentTarget.open) setViewed(true); }}>
+      <summary>
+        <strong>{groupName(run.group)}</strong>
+        {' · '}
+        {(run.changed ?? 0).toLocaleString()} added or updated, {(run.unresolved ?? 0).toLocaleString()} need review
+      </summary>
+      {viewed && (inProgress ? (
+        <p className={styles.muted}>Names will be available after this group finishes syncing.</p>
+      ) : <RunChanges apiUrl={apiUrl} runId={run.runId} onOpenTaxon={onOpenTaxon} />)}
+    </details>
+  );
 }
 
 const syncDateTime = new Intl.DateTimeFormat(undefined, {
@@ -50,7 +244,7 @@ function formatSyncDateTime(value: string) {
 
 export default function TaxonomyEditorNeonSync({
   formId, group, allGroupsValue, groups, groupsError, busy, onGroupChange, onSync,
-  source, sourceError, activity, onPause,
+  source, sourceError, activity, onPause, apiUrl, onOpenTaxon,
 }: NeonSyncProps) {
   const groupId = useId();
   const sourceTitleId = useId();
@@ -59,6 +253,20 @@ export default function TaxonomyEditorNeonSync({
   const history = activity?.history;
   const allGroupsSelected = group === allGroupsValue;
   const dates = allGroupsSelected ? source?.all : source?.groups[group];
+  const groupUrls = Object.entries(source?.groupUrls ?? {});
+  const requestsByGroup = new Map<string, NeonSyncRequest[]>();
+  for (const request of activity?.requests ?? []) {
+    if (allGroupsSelected || request.group === group) {
+      const groupRequests = requestsByGroup.get(request.group);
+      if (groupRequests) groupRequests.push(request);
+      else requestsByGroup.set(request.group, [request]);
+    }
+  }
+  const runsByGroup = new Map(Object.entries(source?.recentRuns ?? {}));
+  for (const run of activity?.runs ?? []) {
+    if (run.runId >= (runsByGroup.get(run.group)?.runId ?? 0)) runsByGroup.set(run.group, run);
+  }
+  const runs = [...runsByGroup.values()].filter((run) => allGroupsSelected || run.group === group);
 
   return (
     <div className={styles.sync}>
@@ -81,7 +289,7 @@ export default function TaxonomyEditorNeonSync({
           >
             <option value={allGroupsValue}>All taxon groups</option>
             {groups?.map((item) => (
-              <option key={item} value={item}>{item.replaceAll('_', ' ')}</option>
+              <option key={item} value={item}>{groupName(item)}</option>
             ))}
           </select>
         </div>
@@ -96,13 +304,7 @@ export default function TaxonomyEditorNeonSync({
             <>
               <dl className={styles.sourceDetails}>
                 <dt>API URL</dt>
-                <dd><a href={source.endpoint} target="_blank" rel="noreferrer">{source.endpoint}</a></dd>
-                <dt>Latest NEON record update</dt>
-                <dd>
-                  {dates?.latestUpdateDate
-                    ? <time dateTime={dates.latestUpdateDate}>{dates.latestUpdateDate}</time>
-                    : <span className={styles.muted}>No date recorded</span>}
-                </dd>
+                <dd><ApiLink url={source.groupUrls?.[group] ?? source.endpoint} /></dd>
                 <dt>{allGroupsSelected ? 'Last completed group sync' : 'Last completed sync'}</dt>
                 <dd>
                   {dates?.lastSyncedAt
@@ -110,6 +312,14 @@ export default function TaxonomyEditorNeonSync({
                     : <span className={styles.muted}>No completed sync recorded</span>}
                 </dd>
               </dl>
+              {allGroupsSelected && groupUrls.length > 0 && (
+                <details className={styles.disclosure}>
+                  <summary>API links by taxon group</summary>
+                  <ul className={styles.groupLinks} aria-label="NEON API links by taxon group" role="list">
+                    {groupUrls.map(([item, url]) => <li key={item}><ApiLink url={url}>{groupName(item)}</ApiLink></li>)}
+                  </ul>
+                </details>
+              )}
               <p className={styles.muted}>
                 Sync reads up to {source.pageSize} records per request and compares update dates by taxon group and code.
               </p>
@@ -141,10 +351,50 @@ export default function TaxonomyEditorNeonSync({
             </button>
           )}
         </div>
-        {history && history.length > 0 && (
+        {history && history.length > 0 && !activity?.runs?.length && (
           <ul className={styles.history} aria-label="Completed sync activity">
             {history.map((message) => <li key={message}>{message}</li>)}
           </ul>
+        )}
+        {requestsByGroup.size > 0 && (
+          <div className={styles.activitySection}>
+            <h3 className={styles.title}>API requests</h3>
+            {[...requestsByGroup].map(([item, requests]) => (
+              <details className={styles.disclosure} key={item}>
+                <summary><strong>{groupName(item)}</strong> · {requests.length} {requests.length === 1 ? 'request' : 'requests'}</summary>
+                <ol className={styles.requests}>
+                  {requests.map((request, index) => (
+                    <li key={`${request.url}:${index}`}>
+                      <ApiLink url={request.url} />
+                      {request.received !== undefined && (
+                        <span className={styles.muted}>
+                          {' · '}{request.received.toLocaleString()} records received
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+              </details>
+            ))}
+          </div>
+        )}
+        {apiUrl && runs.length > 0 && (
+          <div className={styles.activitySection}>
+            <h3 className={styles.title}>Changes by taxon group</h3>
+            <p className={styles.muted}>
+              Needs review means the sync skipped a NEON record it could not safely match or save.
+            </p>
+            {runs.map((run) => (
+              <RunDisclosure
+                key={run.runId}
+                apiUrl={apiUrl}
+                run={run}
+                inProgress={Boolean(activity?.running && run.status === 'running'
+                  && activity.runs?.some((current) => current.runId === run.runId))}
+                onOpenTaxon={onOpenTaxon}
+              />
+            ))}
+          </div>
         )}
       </section>
     </div>
