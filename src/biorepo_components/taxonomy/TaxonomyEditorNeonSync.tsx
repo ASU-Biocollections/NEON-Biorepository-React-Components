@@ -6,17 +6,13 @@ import editorStyles from './TaxonomyEditor.module.css';
 import styles from './TaxonomyEditorNeonSync.module.css';
 
 interface NeonSyncDates {
-  latestUpdateDate: string | null;
   lastSyncedAt: string | null;
 }
 
 export interface NeonSyncSource {
   endpoint: string;
-  pageSize: number;
-  all: NeonSyncDates;
   groups: Record<string, NeonSyncDates>;
   groupUrls?: Record<string, string>;
-  recentRuns?: Record<string, NeonSyncRun>;
 }
 
 export interface NeonSyncRequest {
@@ -271,8 +267,8 @@ function RunChanges({ apiUrl, runId, onOpenTaxon }: {
   );
 }
 
-function RunDisclosure({ apiUrl, run, inProgress, onOpenTaxon }: {
-  apiUrl: string; run: NeonSyncRun; inProgress: boolean; onOpenTaxon?: (tid: number) => void;
+function RunDisclosure({ apiUrl, run, onOpenTaxon }: {
+  apiUrl: string; run: NeonSyncRun; onOpenTaxon?: (tid: number) => void;
 }) {
   const [viewed, setViewed] = useState(false);
   return (
@@ -282,9 +278,7 @@ function RunDisclosure({ apiUrl, run, inProgress, onOpenTaxon }: {
         {' · '}
         {(run.changed ?? 0).toLocaleString()} added or updated, {(run.unresolved ?? 0).toLocaleString()} need review
       </summary>
-      {viewed && (inProgress ? (
-        <p className={styles.muted}>Names will be available after this group finishes syncing.</p>
-      ) : <RunChanges apiUrl={apiUrl} runId={run.runId} onOpenTaxon={onOpenTaxon} />)}
+      {viewed && <RunChanges apiUrl={apiUrl} runId={run.runId} onOpenTaxon={onOpenTaxon} />}
     </details>
   );
 }
@@ -307,22 +301,14 @@ export default function TaxonomyEditorNeonSync({
   const activityTitleId = useId();
   const canSync = !busy && Boolean(groups?.length);
   const history = activity?.history;
-  const allGroupsSelected = group === allGroupsValue;
-  const dates = allGroupsSelected ? source?.all : source?.groups[group];
   const groupUrls = Object.entries(source?.groupUrls ?? {});
   const requestsByGroup = new Map<string, NeonSyncRequest[]>();
   for (const request of activity?.requests ?? []) {
-    if (allGroupsSelected || request.group === group) {
-      const groupRequests = requestsByGroup.get(request.group);
-      if (groupRequests) groupRequests.push(request);
-      else requestsByGroup.set(request.group, [request]);
-    }
+    const groupRequests = requestsByGroup.get(request.group);
+    if (groupRequests) groupRequests.push(request);
+    else requestsByGroup.set(request.group, [request]);
   }
-  const runsByGroup = new Map(Object.entries(source?.recentRuns ?? {}));
-  for (const run of activity?.runs ?? []) {
-    if (run.runId >= (runsByGroup.get(run.group)?.runId ?? 0)) runsByGroup.set(run.group, run);
-  }
-  const runs = [...runsByGroup.values()].filter((run) => allGroupsSelected || run.group === group);
+  const completedRuns = activity?.running ? [] : (activity?.runs ?? []).filter((run) => run.status === 'complete');
 
   return (
     <div className={styles.sync}>
@@ -360,8 +346,8 @@ export default function TaxonomyEditorNeonSync({
             <>
               <dl className={styles.sourceDetails}>
                 <dt>API URL</dt>
-                <dd><ApiLink url={source.groupUrls?.[group] ?? source.endpoint} /></dd>
-                {allGroupsSelected && groupUrls.length > 0 && (
+                <dd><ApiLink url={source.endpoint} /></dd>
+                {groupUrls.length > 0 && (
                   <>
                     <dt>Taxon group APIs</dt>
                     <dd>
@@ -371,16 +357,27 @@ export default function TaxonomyEditorNeonSync({
                     </dd>
                   </>
                 )}
-                <dt>{allGroupsSelected ? 'Last completed group sync' : 'Last completed sync'}</dt>
-                <dd>
-                  {dates?.lastSyncedAt
-                    ? <time dateTime={dates.lastSyncedAt}>{formatSyncDateTime(dates.lastSyncedAt)}</time>
-                    : <span className={styles.muted}>No completed sync recorded</span>}
-                </dd>
               </dl>
-              <p className={styles.muted}>
-                Sync reads up to {source.pageSize} records per request and compares update dates by taxon group and code.
-              </p>
+              <div className={styles.syncDates}>
+                <table className={styles.syncDatesTable}>
+                  <caption>Last synced by taxon group</caption>
+                  <thead>
+                    <tr><th scope="col">Taxon group</th><th scope="col">Last synced</th></tr>
+                  </thead>
+                  <tbody>
+                    {Object.entries(source.groups).map(([item, { lastSyncedAt }]) => (
+                      <tr key={item}>
+                        <th scope="row">{groupName(item)}</th>
+                        <td>
+                          {lastSyncedAt
+                            ? <time dateTime={lastSyncedAt}>{formatSyncDateTime(lastSyncedAt)}</time>
+                            : <span className={styles.muted}>Never synced</span>}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
             </>
           )}
         </section>
@@ -436,19 +433,14 @@ export default function TaxonomyEditorNeonSync({
             ))}
           </div>
         )}
-        {apiUrl && runs.length > 0 && (
+        {apiUrl && completedRuns.length > 0 && (
           <div className={styles.activitySection}>
             <h3 className={styles.title}>Changes by taxon group</h3>
-            <p className={styles.muted}>
-              Needs review means the sync skipped a NEON record it could not safely match or save.
-            </p>
-            {runs.map((run) => (
+            {completedRuns.map((run) => (
               <RunDisclosure
                 key={run.runId}
                 apiUrl={apiUrl}
                 run={run}
-                inProgress={Boolean(activity?.running && run.status === 'running'
-                  && activity.runs?.some((current) => current.runId === run.runId))}
                 onOpenTaxon={onOpenTaxon}
               />
             ))}

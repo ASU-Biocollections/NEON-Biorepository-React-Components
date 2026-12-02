@@ -26,6 +26,31 @@
 .sync :is(.activity, .source) p { font: inherit; margin: 0; }
 .sync :is(.activity, .source) .muted { color: var(--tax-muted); }
 
+.syncDates { margin-block-start: 5px; min-width: 0; width: min(100%, 540px); }
+.sync .syncDates .syncDatesTable {
+  border-collapse: collapse;
+  font-size: 13px;
+  table-layout: fixed;
+  width: 100%;
+}
+.syncDatesTable caption {
+  color: var(--tax-text);
+  font-weight: 600;
+  padding-block-end: 4px;
+  text-align: start;
+}
+.syncDatesTable :is(th, td) {
+  overflow-wrap: anywhere;
+  padding: 3px 8px 3px 0;
+  text-align: start;
+  vertical-align: top;
+}
+.syncDatesTable thead th { color: var(--tax-muted); font-weight: 600; }
+.syncDatesTable thead th:first-child { width: 44%; }
+.syncDatesTable tbody :is(th, td) { border-block-start: 1px solid var(--tax-border); }
+.syncDatesTable tbody th { font-weight: 500; }
+.syncDatesTable td { font-variant-numeric: tabular-nums; padding-inline-end: 0; }
+
 .activity {
   border-block-start: 1px solid var(--tax-border);
   font-size: 14px;
@@ -123,6 +148,8 @@
 @media (max-width: 480px) {
   .sourceDetails { grid-template-columns: minmax(0, 1fr); }
   .sourceDetails dt:not(:first-child) { margin-block-start: 3px; }
+  .syncDatesTable thead th:first-child { width: 51%; }
+  .syncDatesTable th { padding-inline-end: 4px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
