@@ -56,7 +56,13 @@ type TaxonomyUpdate = { kind: 'refresh'; rootTid: number; datasetKey?: string | 
   | { kind: 'map'; rootTid: number; datasetKey?: string | null; sourceRootId?: string | null }
   | { kind: 'neon'; group: string };
 const updateActions = { refresh: 'refresh', map: 'map-unplaced', neon: 'import-neon' } as const;
-type UpdateRun = TaxonomyRun & { neonRequest?: NeonSyncRequest; neonRuns?: NeonSyncRun[] };
+type UpdateRun = TaxonomyRun & {
+  neonRequest?: NeonSyncRequest;
+  neonRequests?: NeonSyncRequest[];
+  neonRuns?: NeonSyncRun[];
+};
+
+const groupList = new Intl.ListFormat(undefined, { type: 'conjunction' });
 
 function titleForSector(sector: Sector) {
   return sector.rootName || (sector.rootTid ? `Taxon ${sector.rootTid}` : 'Backbone');
@@ -309,15 +315,18 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           batchRunId = run.runId;
           setRunning(run);
           if (isNeon) {
-            if (run.neonRequest) neonRequests.push(run.neonRequest);
+            const pageRequests = run.neonRequests ?? (run.neonRequest ? [run.neonRequest] : []);
+            neonRequests.push(...pageRequests);
             if (run.status === 'running') {
-              const currentGroup = run.neonRequest?.group ?? run.group;
+              const currentGroups = pageRequests.length ? pageRequests.map(({ group }) => group) : [run.group];
+              const names = currentGroups.flatMap((group) => (
+                group && group !== allGroups ? [group.replaceAll('_', ' ')] : []
+              ));
               showNeonActivity({
                 running: true,
                 pausing: stopAfterBatch.current,
                 message: stopAfterBatch.current ? 'Pausing after the current batch…'
-                  : currentGroup && currentGroup !== allGroups
-                    ? `Checking ${currentGroup.replaceAll('_', ' ')} names…` : 'Checking NEON names…',
+                  : names.length ? `Checking ${groupList.format(names)} names…` : 'Checking NEON names…',
                 detail: neonCounts(run),
               });
             }
