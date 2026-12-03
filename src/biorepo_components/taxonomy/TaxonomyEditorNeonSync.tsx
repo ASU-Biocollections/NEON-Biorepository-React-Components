@@ -75,6 +75,8 @@ interface NeonSyncSnapshot {
   name?: string | null;
   verbatimName?: string | null;
   author?: string | null;
+  updateDate?: string | null;
+  nameAccordingToID?: string | null;
 }
 
 interface NeonSyncChangePage {
@@ -123,10 +125,12 @@ function ChangeRow({ change, onOpenTaxon }: ChangeActions & { change: NeonSyncCh
     const after = snapshotValue(change.after, field);
     return before === after ? [] : [{ field, label, before, after }];
   });
+  const sourceDetailsChanged = snapshotValue(change.before, 'updateDate') !== snapshotValue(change.after, 'updateDate')
+    || snapshotValue(change.before, 'nameAccordingToID') !== snapshotValue(change.after, 'nameAccordingToID');
   let result = 'Updated';
   if (needsReview) result = 'Needs review';
   else if (change.outcome === 'added') result = 'Added';
-  else if (change.outcome === 'updated' && audit.length === 0) result = 'No name change';
+  else if (change.outcome === 'updated' && audit.length === 0 && !sourceDetailsChanged) result = 'No name change';
   return (
     <li className={styles.change}>
       <div className={styles.changeName}>

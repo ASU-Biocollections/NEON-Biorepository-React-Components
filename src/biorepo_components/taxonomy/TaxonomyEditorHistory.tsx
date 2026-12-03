@@ -88,8 +88,13 @@ const CHANGE_FIELDS = {
 } as const;
 
 const historyFields = Object.entries(CHANGE_FIELDS);
-const neonHistoryFields = historyFields.filter(([key]) => key !== 'verbatimName' && key !== 'status');
-type HistoryField = (typeof historyFields)[number];
+const neonHistoryFields = Object.entries({
+  name: 'Scientific name',
+  author: 'Authorship',
+  updateDate: 'NEON updateDate',
+  nameAccordingToID: 'nameAccordingToID',
+} as const);
+type HistoryField = (typeof historyFields)[number] | (typeof neonHistoryFields)[number];
 
 export function runLabel(run: TaxonomyRun) {
   if (run.kind === 'neon') {
@@ -130,22 +135,32 @@ function changedNeonFields(change: Change) {
   ));
 }
 
-function ChangeState({ state, fromNeon, changedFields }: {
-  state?: Record<string, unknown> | null; fromNeon: boolean; changedFields?: HistoryField[];
+function ChangeState({ state, fromNeon, changedFields, legacyUpdateDate }: {
+  state?: Record<string, unknown> | null;
+  fromNeon: boolean;
+  changedFields?: HistoryField[];
+  legacyUpdateDate?: string | null;
 }) {
-  if (!state && !changedFields) return null;
-  const fields = changedFields ?? (fromNeon ? neonHistoryFields : historyFields);
-  return fields.map(([key, label]) => {
+  const snapshotDate = historyFieldValue(state, 'updateDate', fromNeon);
+  const updateDate = state?.updateDate === undefined ? legacyUpdateDate ?? null : snapshotDate;
+  if (!state && !changedFields && !updateDate) return null;
+  if (changedFields?.length === 0 && !updateDate) return '—';
+  const fields = fromNeon ? neonHistoryFields : historyFields;
+  return fields.map((field) => {
+    const [key, label] = field;
     const isScientificName = fromNeon && key === 'name';
-    const value = historyFieldValue(state, key, fromNeon);
+    const isUpdateDate = fromNeon && key === 'updateDate';
+    const value = isUpdateDate ? updateDate : historyFieldValue(state, key, fromNeon);
+    if (!(isUpdateDate && value)) {
+      if (changedFields && !changedFields.includes(field)) return null;
+      if (!changedFields && (isScientificName ? value === null : !state || !(key in state))) return null;
+    }
     if (value === null && (key === 'tid' || key === 'syncedTid')) return null;
-    if (!changedFields && (isScientificName ? value === null : !state || !(key in state))) return null;
-    const emptyValue = fromNeon && key === 'author' ? 'NULL' : 'None';
     return (
       <div key={key}>
-        {isScientificName ? 'Scientific name' : label}
+        {label}
         {' '}
-        <strong>{value ?? emptyValue}</strong>
+        <strong>{isUpdateDate && value ? <time dateTime={value}>{value}</time> : value ?? (fromNeon ? 'NULL' : 'None')}</strong>
       </div>
     );
   });
@@ -182,7 +197,6 @@ function ChangeTable({ apiUrl, changes, showRun = false, onOpenTaxon }: {
           <tr>
             <th scope="col">Taxon</th>
             {showNeon && <th scope="col">Taxon code</th>}
-            {showNeon && <th scope="col">NEON updateDate</th>}
             {showRun && <th scope="col">Update</th>}
             <th scope="col">Outcome</th>
             <th scope="col">Before</th>
@@ -203,12 +217,7 @@ function ChangeTable({ apiUrl, changes, showRun = false, onOpenTaxon }: {
                   <ChangeTaxon change={change} code={code} onOpenTaxon={onOpenTaxon} />
                 </td>
                 {showNeon && (
-                  <>
-                    <td>{code && change.apiUrl ? <NeonApiLink apiUrl={apiUrl} url={change.apiUrl}>{code}</NeonApiLink> : code}</td>
-                    <td>
-                      {change.neonUpdateDate && <time dateTime={change.neonUpdateDate}>{change.neonUpdateDate}</time>}
-                    </td>
-                  </>
+                  <td>{code && change.apiUrl ? <NeonApiLink apiUrl={apiUrl} url={change.apiUrl}>{code}</NeonApiLink> : code}</td>
                 )}
                 {showRun && (
                   <td>
@@ -223,10 +232,15 @@ function ChangeTable({ apiUrl, changes, showRun = false, onOpenTaxon }: {
                   {reason && <div className={styles.muted}>{reason}</div>}
                 </td>
                 <td>
-                  {noNameChange ? '—' : <ChangeState state={change.before} fromNeon={fromNeon} changedFields={changedFields} />}
+                  <ChangeState state={change.before} fromNeon={fromNeon} changedFields={changedFields} />
                 </td>
                 <td>
-                  {noNameChange ? '—' : <ChangeState state={change.after} fromNeon={fromNeon} changedFields={changedFields} />}
+                  <ChangeState
+                    state={change.after}
+                    fromNeon={fromNeon}
+                    changedFields={changedFields}
+                    legacyUpdateDate={fromNeon ? change.neonUpdateDate : null}
+                  />
                 </td>
               </tr>
             );
