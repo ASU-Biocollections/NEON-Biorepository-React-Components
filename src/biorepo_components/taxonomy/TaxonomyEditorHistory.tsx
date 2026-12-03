@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  messageFor, neonAuthorship, neonScientificName, read,
+  messageFor, neonAuditFields, neonAuthorship, neonScientificName, read,
 } from './TaxonomyEditorApi';
 import type { Page } from './TaxonomyEditorApi';
 import { NeonApiLink, TaxonIdLink } from './TaxonomyEditorLinks';
@@ -88,13 +88,7 @@ const CHANGE_FIELDS = {
 } as const;
 
 const historyFields = Object.entries(CHANGE_FIELDS);
-const neonHistoryFields = Object.entries({
-  name: 'Scientific name',
-  author: 'Authorship',
-  updateDate: 'NEON updateDate',
-  nameAccordingToID: 'nameAccordingToID',
-} as const);
-type HistoryField = (typeof historyFields)[number] | (typeof neonHistoryFields)[number];
+type HistoryField = (typeof historyFields)[number] | (typeof neonAuditFields)[number];
 
 export function runLabel(run: TaxonomyRun) {
   if (run.kind === 'neon') {
@@ -130,7 +124,7 @@ function historyFieldValue(state: Change['before'], key: string, fromNeon: boole
 }
 
 function changedNeonFields(change: Change) {
-  return neonHistoryFields.filter(([key]) => (
+  return neonAuditFields.filter(([key]) => (
     historyFieldValue(change.before, key, true) !== historyFieldValue(change.after, key, true)
   ));
 }
@@ -145,7 +139,7 @@ function ChangeState({ state, fromNeon, changedFields, legacyUpdateDate }: {
   const updateDate = state?.updateDate === undefined ? legacyUpdateDate ?? null : snapshotDate;
   if (!state && !changedFields && !updateDate) return null;
   if (changedFields?.length === 0 && !updateDate) return '—';
-  const fields = fromNeon ? neonHistoryFields : historyFields;
+  const fields = fromNeon ? neonAuditFields : historyFields;
   return fields.map((field) => {
     const [key, label] = field;
     const isScientificName = fromNeon && key === 'name';

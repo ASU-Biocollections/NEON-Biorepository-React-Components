@@ -42,6 +42,12 @@ type Params = Record<string, number | string | undefined | null>;
 
 type NeonNameSnapshot = { name?: unknown; verbatimName?: unknown };
 
+export const neonAuditFields = [
+  ['name', 'Scientific name'],
+  ['author', 'Authorship'],
+  ['updateDate', 'NEON updateDate'],
+] as const;
+
 export function neonScientificName(snapshot?: NeonNameSnapshot | null): string | null {
   const verbatimName = typeof snapshot?.verbatimName === 'string' ? snapshot.verbatimName.trim() : '';
   const lookupName = typeof snapshot?.name === 'string' ? snapshot.name.trim() : '';

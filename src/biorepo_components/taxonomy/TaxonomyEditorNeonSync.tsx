@@ -2,7 +2,7 @@
 
 import React, { useEffect, useId, useState } from 'react';
 import {
-  messageFor, neonAuthorship, neonScientificName, read,
+  messageFor, neonAuditFields, neonAuthorship, neonScientificName, read,
 } from './TaxonomyEditorApi';
 import { NeonApiLink, TaxonIdLink } from './TaxonomyEditorLinks';
 import type { NeonMapping } from './TaxonomyEditorNeonAssignmentDialog';
@@ -65,18 +65,16 @@ interface NeonSyncChange {
   assemblyName?: string | null;
   taxonCode?: string | null;
   neonMapping?: NeonMapping;
+  neonUpdateDate?: string | null;
   before?: NeonSyncSnapshot | null;
   after?: NeonSyncSnapshot | null;
 }
 
 interface NeonSyncSnapshot {
-  tid?: number | null;
-  syncedTid?: number | null;
   name?: string | null;
   verbatimName?: string | null;
   author?: string | null;
   updateDate?: string | null;
-  nameAccordingToID?: string | null;
 }
 
 interface NeonSyncChangePage {
@@ -86,18 +84,11 @@ interface NeonSyncChangePage {
 
 const changePageSize = 40;
 const reviewOutcomes = new Set(['unmatched', 'ambiguous', 'blocked']);
-const auditFields = [
-  ['name', 'Scientific name'],
-  ['author', 'NEON authorship'],
-  ['tid', 'Assembly taxon ID'],
-  ['syncedTid', 'Sync tracking taxon ID'],
-] as const;
 
-function snapshotValue(snapshot: NeonSyncSnapshot | null | undefined, field: keyof NeonSyncSnapshot) {
+function snapshotValue(snapshot: NeonSyncSnapshot | null | undefined, field: (typeof neonAuditFields)[number][0]) {
   if (field === 'name') return neonScientificName(snapshot);
   if (field === 'author') return neonAuthorship(snapshot?.author);
-  const value = snapshot?.[field];
-  return value == null ? null : String(value);
+  return snapshot?.[field] ?? null;
 }
 
 function auditValue(value: string | null) {
@@ -120,17 +111,19 @@ function ChangeRow({ change, onOpenTaxon }: ChangeActions & { change: NeonSyncCh
   const tid = mapping ? mapping.tid : change.tid;
   const assemblyName = tid && (change.assemblyName || change.after?.name || change.before?.name);
   const name = assemblyName || neonName || change.name || change.taxonCode || mapping?.taxonCode || 'Unnamed NEON record';
-  const audit = needsReview ? [] : auditFields.flatMap(([field, label]) => {
+  const audit = needsReview ? [] : neonAuditFields.flatMap(([field, label]) => {
     const before = snapshotValue(change.before, field);
     const after = snapshotValue(change.after, field);
-    return before === after ? [] : [{ field, label, before, after }];
+    const changed = before !== after;
+    const displayedAfter = field === 'updateDate' && change.after?.updateDate === undefined
+      ? change.neonUpdateDate ?? null : after;
+    if (!changed && (field !== 'updateDate' || !(before || displayedAfter))) return [];
+    return [{ field, label, before, after: displayedAfter, changed }];
   });
-  const sourceDetailsChanged = snapshotValue(change.before, 'updateDate') !== snapshotValue(change.after, 'updateDate')
-    || snapshotValue(change.before, 'nameAccordingToID') !== snapshotValue(change.after, 'nameAccordingToID');
   let result = 'Updated';
   if (needsReview) result = 'Needs review';
   else if (change.outcome === 'added') result = 'Added';
-  else if (change.outcome === 'updated' && audit.length === 0 && !sourceDetailsChanged) result = 'No name change';
+  else if (change.outcome === 'updated' && !audit.some(({ changed }) => changed)) result = 'No name change';
   return (
     <li className={styles.change}>
       <div className={styles.changeName}>
