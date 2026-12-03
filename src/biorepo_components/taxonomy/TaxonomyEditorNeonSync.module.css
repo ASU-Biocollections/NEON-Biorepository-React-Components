@@ -27,12 +27,22 @@
   vertical-align: middle;
 }
 .syncDatesTable thead th { color: var(--tax-muted); font-weight: 600; }
-.syncDatesTable thead th:first-child { width: 44%; }
-.syncDatesTable thead th:last-child { width: 4rem; }
+.syncDatesTable thead th:nth-child(2) { width: 44%; }
+.syncDatesTable thead .selectGroup { width: 1.75rem; }
 .syncDatesTable tbody :is(th, td) { border-block-start: 1px solid var(--tax-border); }
 .syncDatesTable tbody th { font-weight: 500; }
 .syncDatesTable td { font-variant-numeric: tabular-nums; }
-.syncDatesTable :is(th, td):last-child { padding-inline-end: 0; text-align: end; }
+.syncDatesTable :is(th, td):last-child { padding-inline-end: 0; }
+.sync .syncDatesTable .selectGroup input[type='checkbox'] {
+  accent-color: var(--tax-primary);
+  appearance: auto;
+  height: 16px;
+  margin: 0;
+  min-height: 0;
+  padding: 0;
+  vertical-align: middle;
+  width: 16px;
+}
 
 .activity {
   border-block-start: 1px solid var(--tax-border);
@@ -52,6 +62,35 @@
 .status { align-items: flex-start; display: flex; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
 .muted { color: var(--tax-muted); }
 .activity .pause { min-height: 26px; padding: 2px 8px; }
+
+.groupActivities {
+  align-items: start;
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.groupActivity {
+  border: 1px solid var(--tax-border);
+  border-radius: 5px;
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 8px 10px;
+}
+
+.groupStatus { align-items: center; display: flex; gap: 6px; }
+.groupStatus .spinner { height: 12px; margin-block-start: 0; width: 12px; }
+
+.groupCounts {
+  align-items: baseline;
+  display: grid;
+  gap: 2px 8px;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  margin: 0;
+}
+.groupCounts dd { font-variant-numeric: tabular-nums; margin: 0; text-align: end; }
 
 .activitySection {
   border-block-start: 1px solid var(--tax-border);
@@ -108,8 +147,15 @@
 
 @keyframes spin { to { transform: rotate(360deg); } }
 
+@media (max-width: 900px) {
+  .groupActivities { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 600px) {
+  .groupActivities { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 480px) {
-  .syncDatesTable thead th:first-child { width: 40%; }
   .syncDatesTable th { padding-inline-end: 4px; }
 }
 

@@ -3,7 +3,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  messageFor, neonAuditFields, neonAuthorship, neonScientificName, read,
+  isNeonGroupBatch, messageFor, neonAuditFields, neonAuthorship, neonScientificName, read,
+  NEON_ALL_GROUPS, NEON_SELECTED_GROUPS,
 } from './TaxonomyEditorApi';
 import type { Page } from './TaxonomyEditorApi';
 import { NeonApiLink, TaxonIdLink } from './TaxonomyEditorLinks';
@@ -14,7 +15,7 @@ export interface TaxonomyRun {
   id: number;
   runId: number;
   kind: 'refresh' | 'neon' | 'map' | 'edit' | 'remap' | 'source';
-  status: 'running' | 'complete' | 'cancelled' | 'stale' | 'failed';
+  status: 'pending' | 'running' | 'complete' | 'cancelled' | 'stale' | 'failed';
   rootTid?: number | null;
   datasetKey?: string | null;
   sourceRootId?: string | null;
@@ -92,7 +93,8 @@ type HistoryField = (typeof historyFields)[number] | (typeof neonAuditFields)[nu
 
 export function runLabel(run: TaxonomyRun) {
   if (run.kind === 'neon') {
-    const group = run.group === 'ALL' ? 'All taxon groups' : run.group;
+    const group = run.group === NEON_ALL_GROUPS ? 'All taxon groups'
+      : run.group === NEON_SELECTED_GROUPS ? 'Selected taxon groups' : run.group;
     return `NEON import${group ? ` · ${group}` : ''}`;
   }
   if (run.kind === 'map') return 'Unmatched-name mapping';
@@ -558,7 +560,7 @@ export default function TaxonomyEditorHistory({
                               onSelect(selectedRunId === run.runId ? null : run.runId);
                             }}
                           >
-                            {run.kind === 'neon' && run.group === 'ALL' ? 'Group runs' : 'Changes'}
+                            {run.kind === 'neon' && isNeonGroupBatch(run.group) ? 'Group runs' : 'Changes'}
                           </button>
                           {run.status === 'running' && !run.batchRunId && ['refresh', 'neon', 'map'].includes(run.kind) && (
                             <>

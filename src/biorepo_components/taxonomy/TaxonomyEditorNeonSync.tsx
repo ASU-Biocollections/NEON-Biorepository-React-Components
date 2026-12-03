@@ -2,7 +2,7 @@
 
 import React, { useEffect, useId, useState } from 'react';
 import {
-  messageFor, neonAuditFields, neonAuthorship, neonScientificName, read,
+  isNeonGroupBatch, messageFor, neonAuditFields, neonAuthorship, neonScientificName, read,
 } from './TaxonomyEditorApi';
 import { NeonApiLink, TaxonIdLink } from './TaxonomyEditorLinks';
 import type { NeonMapping } from './TaxonomyEditorNeonAssignmentDialog';
@@ -29,7 +29,8 @@ export interface NeonSyncRequest {
 export interface NeonSyncRun {
   runId: number;
   group: string;
-  status: 'running' | 'complete' | 'cancelled' | 'stale' | 'failed';
+  status: 'pending' | 'running' | 'complete' | 'cancelled' | 'stale' | 'failed';
+  processed?: number;
   changed?: number;
   unresolved?: number;
 }
@@ -38,6 +39,8 @@ export interface NeonSyncActivity {
   running: boolean;
   message: string;
   detail?: string;
+  grouped?: boolean;
+  paused?: boolean;
   pausing?: boolean;
   requests?: NeonSyncRequest[];
   runs?: NeonSyncRun[];
@@ -45,7 +48,8 @@ export interface NeonSyncActivity {
 
 interface NeonSyncProps {
   busy: boolean;
-  onSync: (group: string) => void;
+  selectedGroups: string[];
+  onSelectGroups: (groups: string[]) => void;
   source?: NeonSyncSource;
   sourceError?: string;
   activity?: NeonSyncActivity;
@@ -98,6 +102,68 @@ function auditValue(value: string | null) {
 
 function groupName(group: string) {
   return group.replaceAll('_', ' ');
+}
+
+function RequestDisclosure({ apiUrl, group, requests }: {
+  apiUrl?: string;
+  group?: string;
+  requests: NeonSyncRequest[];
+}) {
+  return (
+    <details className={styles.disclosure}>
+      <summary>
+        {group ? (
+          <><strong>{groupName(group)}</strong> · {requests.length} {requests.length === 1 ? 'request' : 'requests'}</>
+        ) : `API requests (${requests.length.toLocaleString()})`}
+      </summary>
+      <ol className={styles.requests}>
+        {requests.map((request, index) => (
+          <li key={`${request.url}:${index}`}>
+            <NeonApiLink apiUrl={apiUrl} url={request.url} />
+            {request.received !== undefined && (
+              <span className={styles.muted}>
+                {' · '}{request.received.toLocaleString()} records received
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+const groupStatuses = { pending: 'Queued', complete: 'Complete', cancelled: 'Cancelled', stale: 'Stale', failed: 'Failed' };
+const groupActivityOrder = { running: 0, pending: 1, complete: 2, cancelled: 2, stale: 2, failed: 2 };
+
+function GroupActivity({ apiUrl, run, activity, requests }: {
+  apiUrl?: string;
+  run: NeonSyncRun;
+  activity: NeonSyncActivity;
+  requests?: NeonSyncRequest[];
+}) {
+  const titleId = useId();
+  const checking = run.status === 'running' && activity.running;
+  const status = run.status === 'running'
+    ? checking
+      ? (activity.pausing ? 'Pausing…' : 'Checking names…')
+      : (activity.paused ? 'Paused' : 'Incomplete')
+    : groupStatuses[run.status];
+
+  return (
+    <section className={styles.groupActivity} aria-labelledby={titleId}>
+      <h3 className={styles.title} id={titleId}>{groupName(run.group)}</h3>
+      <div className={`${styles.groupStatus} ${styles.muted}`}>
+        {checking && <span className={styles.spinner} aria-hidden="true" />}
+        {status}
+      </div>
+      <dl className={styles.groupCounts}>
+        <dt>Checked</dt><dd>{(run.processed ?? 0).toLocaleString()}</dd>
+        <dt>Added or updated</dt><dd>{(run.changed ?? 0).toLocaleString()}</dd>
+        <dt>Need review</dt><dd>{(run.unresolved ?? 0).toLocaleString()}</dd>
+      </dl>
+      {!!requests?.length && <RequestDisclosure apiUrl={apiUrl} requests={requests} />}
+    </section>
+  );
 }
 
 interface ChangeActions {
@@ -257,17 +323,26 @@ function formatSyncDateTime(value: string) {
 }
 
 export default function TaxonomyEditorNeonSync({
-  busy, onSync, source, sourceError, activity, onPause, apiUrl, revision = 0, onOpenTaxon,
+  busy, selectedGroups, onSelectGroups, source, sourceError, activity, onPause, apiUrl, revision = 0, onOpenTaxon,
 }: NeonSyncProps) {
   const sourceTitleId = useId();
   const activityTitleId = useId();
+  const groups = Object.entries(source?.groups ?? {});
+  const selectedCount = groups.filter(([group]) => selectedGroups.includes(group)).length;
+  const allSelected = groups.length > 0 && selectedCount === groups.length;
   const requestsByGroup = new Map<string, NeonSyncRequest[]>();
   for (const request of activity?.requests ?? []) {
     const groupRequests = requestsByGroup.get(request.group);
     if (groupRequests) groupRequests.push(request);
     else requestsByGroup.set(request.group, [request]);
   }
-  const completedRuns = activity?.running ? [] : (activity?.runs ?? []).filter((run) => run.status === 'complete');
+  const runs = activity?.runs ?? [];
+  const completedRuns = activity?.running ? [] : runs.filter((run) => run.status === 'complete');
+  const groupRuns = activity?.grouped ? runs.filter((run) => !isNeonGroupBatch(run.group)) : [];
+  if (activity?.running) {
+    groupRuns.sort((a, b) => groupActivityOrder[a.status] - groupActivityOrder[b.status]);
+  }
+  const showActivitySpinner = activity?.running && !groupRuns.some((run) => run.status === 'running');
 
   return (
     <div className={styles.sync}>
@@ -281,33 +356,41 @@ export default function TaxonomyEditorNeonSync({
               <caption>Last Synced</caption>
               <thead>
                 <tr>
+                  <th className={styles.selectGroup} scope="col">
+                    <input
+                      type="checkbox"
+                      aria-label="Select all taxon groups"
+                      checked={allSelected}
+                      disabled={busy || groups.length === 0}
+                      onChange={(event) => onSelectGroups(event.target.checked ? groups.map(([group]) => group) : [])}
+                      ref={(input) => { if (input) input.indeterminate = selectedCount > 0 && !allSelected; }}
+                    />
+                  </th>
                   <th scope="col">Taxon group</th>
                   <th scope="col">Date and time</th>
-                  <th scope="col">Action</th>
                 </tr>
               </thead>
               <tbody>
-                {Object.entries(source.groups).map(([item, { lastSyncedAt }]) => {
+                {groups.map(([item, { lastSyncedAt }]) => {
                   const name = groupName(item);
                   const url = source.groupUrls?.[item];
                   return (
                     <tr key={item}>
+                      <td className={styles.selectGroup}>
+                        <input
+                          type="checkbox"
+                          aria-label={`Select ${name}`}
+                          checked={selectedGroups.includes(item)}
+                          disabled={busy}
+                          onChange={(event) => onSelectGroups(event.target.checked
+                            ? [...selectedGroups, item] : selectedGroups.filter((group) => group !== item))}
+                        />
+                      </td>
                       <th scope="row">{url ? <NeonApiLink apiUrl={apiUrl} url={url}>{name}</NeonApiLink> : name}</th>
                       <td>
                         {lastSyncedAt
                           ? <time dateTime={lastSyncedAt}>{formatSyncDateTime(lastSyncedAt)}</time>
                           : <span className={styles.muted}>Never synced</span>}
-                      </td>
-                      <td>
-                        <button
-                          type="button"
-                          aria-label={`Sync ${name}`}
-                          className={`${editorStyles.button} ${styles.compactButton}`}
-                          disabled={busy}
-                          onClick={() => onSync(item)}
-                        >
-                          Sync
-                        </button>
                       </td>
                     </tr>
                   );
@@ -322,7 +405,7 @@ export default function TaxonomyEditorNeonSync({
         <h2 className={styles.title} id={activityTitleId}>Activity</h2>
         <div className={styles.activityRow}>
           <div className={styles.status} role="status">
-            {activity?.running && <span className={styles.spinner} aria-hidden="true" />}
+            {showActivitySpinner && <span className={styles.spinner} aria-hidden="true" />}
             {activity ? (
               <div>
                 <strong>{activity.message}</strong>
@@ -341,25 +424,24 @@ export default function TaxonomyEditorNeonSync({
             </button>
           )}
         </div>
-        {requestsByGroup.size > 0 && (
+        {activity && groupRuns.length > 0 && (
+          <div className={styles.groupActivities}>
+            {groupRuns.map((run) => (
+              <GroupActivity
+                key={run.runId}
+                apiUrl={apiUrl}
+                run={run}
+                activity={activity}
+                requests={requestsByGroup.get(run.group)}
+              />
+            ))}
+          </div>
+        )}
+        {!activity?.grouped && requestsByGroup.size > 0 && (
           <div className={styles.activitySection}>
             <h3 className={styles.title}>API requests</h3>
             {[...requestsByGroup].map(([item, requests]) => (
-              <details className={styles.disclosure} key={item}>
-                <summary><strong>{groupName(item)}</strong> · {requests.length} {requests.length === 1 ? 'request' : 'requests'}</summary>
-                <ol className={styles.requests}>
-                  {requests.map((request, index) => (
-                    <li key={`${request.url}:${index}`}>
-                      <NeonApiLink apiUrl={apiUrl} url={request.url} />
-                      {request.received !== undefined && (
-                        <span className={styles.muted}>
-                          {' · '}{request.received.toLocaleString()} records received
-                        </span>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              </details>
+              <RequestDisclosure key={item} apiUrl={apiUrl} group={item} requests={requests} />
             ))}
           </div>
         )}

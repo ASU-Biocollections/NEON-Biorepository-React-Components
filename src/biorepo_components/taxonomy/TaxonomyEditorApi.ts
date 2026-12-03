@@ -42,6 +42,13 @@ type Params = Record<string, number | string | undefined | null>;
 
 type NeonNameSnapshot = { name?: unknown; verbatimName?: unknown };
 
+export const NEON_ALL_GROUPS = 'ALL';
+export const NEON_SELECTED_GROUPS = 'SELECTED';
+
+export function isNeonGroupBatch(group?: string | null) {
+  return group === NEON_ALL_GROUPS || group === NEON_SELECTED_GROUPS;
+}
+
 export const neonAuditFields = [
   ['name', 'Scientific name'],
   ['author', 'Authorship'],
