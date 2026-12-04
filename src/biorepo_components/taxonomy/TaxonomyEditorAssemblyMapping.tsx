@@ -166,8 +166,8 @@ export function useReferenceCoverage(apiUrl: string, csrfToken: string, datasetK
 const coveragePhases = {
   preparing: 'Preparing coverage…',
   downloading: 'Downloading reference taxonomy…',
-  matching: 'Checking reference names…',
-  resolving: 'Calculating coverage…',
+  matching: 'Reading published reference…',
+  resolving: 'Checking unmapped names…',
   saving: 'Saving coverage results…',
 };
 
@@ -180,9 +180,10 @@ function coverageAmount(work: CoverageWork | undefined) {
     const size = work.total ? `${format(work.completed)} of ${format(work.total)}` : format(work.completed);
     return `${size} ${['B', 'KB', 'MB', 'GB'][step]}`;
   }
-  const names = work.total
+  if (work.unit === 'usages' && work.total === undefined) return undefined;
+  const names = work.total !== undefined
     ? `${work.completed.toLocaleString()} of ${work.total.toLocaleString()}` : work.completed.toLocaleString();
-  return `${names} ${work.unit === 'usages' ? 'reference entries' : work.phase === 'saving' ? 'results' : 'names'}`;
+  return `${names} ${work.unit === 'usages' ? 'reference names' : work.phase === 'saving' ? 'results' : 'unmapped names'}`;
 }
 
 export function ReferenceCoverage({
@@ -199,7 +200,7 @@ export function ReferenceCoverage({
   const phase = coveragePhases[work?.phase ?? 'preparing'];
   const amount = coverageAmount(work);
   const percent = work?.total && work.completed !== undefined
-    ? Math.min(100, Math.floor(100 * work.completed / work.total)) : undefined;
+    ? Math.max(0, Math.min(100, 100 * work.completed / work.total)) : undefined;
   return (
     <div className={mappingStyles.referenceOptions}>
       {loading ? (
@@ -209,9 +210,9 @@ export function ReferenceCoverage({
             {amount && <span className={styles.muted}>{amount}</span>}
           </div>
           <div className={mappingStyles.coverageTrack} role="progressbar" aria-label={phase}
-            aria-valuenow={percent} aria-valuetext={amount}>
+            aria-valuenow={percent === undefined ? undefined : Math.floor(percent)} aria-valuetext={amount}>
             {percent === undefined ? <span className={mappingStyles.coverageActivity} />
-              : <span className={mappingStyles.coverageFill} style={{ width: `${percent}%` }} />}
+              : <span key={work?.phase} className={mappingStyles.coverageFill} style={{ width: `${percent}%` }} />}
           </div>
         </div>
       ) : (

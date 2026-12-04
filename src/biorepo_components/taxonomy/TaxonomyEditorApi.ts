@@ -1,3 +1,15 @@
+export interface NodeProvider {
+  datasetKey: string;
+  label: string;
+  url: string;
+}
+
+export interface AssemblyNodeSource extends NodeProvider {
+  title: string;
+  mode?: 'attach' | 'union' | 'merge';
+  sectorRoot?: boolean;
+}
+
 export interface EditorNode {
   id: number | string;
   name: string;
@@ -6,6 +18,8 @@ export interface EditorNode {
   status?: string | null;
   hasChildren?: boolean;
   pendingCount?: number;
+  providers?: NodeProvider[];
+  assemblySource?: AssemblyNodeSource;
 }
 
 export interface BiorepoTaxon extends EditorNode {

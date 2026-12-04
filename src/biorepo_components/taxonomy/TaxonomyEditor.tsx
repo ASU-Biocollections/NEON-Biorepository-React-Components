@@ -12,6 +12,7 @@ import {
 import type {
   BiorepoTaxon,
   EditorNode,
+  NodeProvider,
   Page,
   Sector,
   SourceDataset,
@@ -261,6 +262,12 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       })
     ),
     [apiUrl, datasetKey, filteredRunId],
+  );
+  const loadSourceProviders = useCallback(
+    (ids: string[], context: { parent?: string; lineageId?: string }) => read<Record<string, NodeProvider[]>>(
+      apiUrl, 'source-providers', { datasetKey, ids: JSON.stringify(ids), ...context },
+    ),
+    [apiUrl, datasetKey],
   );
   const searchSource = useCallback(
     (q: string, offset: number, limit: number, signal?: AbortSignal) => read<Page<EditorNode>>(
@@ -826,6 +833,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   key={`${sourceDataset.datasetKey}:${revision}`}
                   loadChildren={loadSource}
                   loadLineage={loadSourceLineage}
+                  loadProviders={filteredRunId ? loadSourceProviders : undefined}
                   search={searchSource}
                   selected={sourceRootId}
                   selectedName={sourceNode?.name}

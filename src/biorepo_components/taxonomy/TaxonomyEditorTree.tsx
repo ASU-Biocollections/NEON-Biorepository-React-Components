@@ -2,11 +2,14 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react';
+import AccountTree from '@mui/icons-material/AccountTree';
 import Cancel from '@mui/icons-material/Cancel';
+import MergeType from '@mui/icons-material/MergeType';
+import PlayArrow from '@mui/icons-material/PlayArrow';
 import { Autocomplete, Box, CircularProgress, TextField } from '@mui/material';
-import { alpha } from '@mui/material/styles';
+import { alpha, getContrastRatio } from '@mui/material/styles';
 import { messageFor, referenceTaxonDragType } from './TaxonomyEditorApi';
-import type { EditorNode, Page } from './TaxonomyEditorApi';
+import type { AssemblyNodeSource, EditorNode, NodeProvider, Page } from './TaxonomyEditorApi';
 import styles from './TaxonomyEditor.module.css';
 import sourceStyles from './TaxonomyEditorSourceTree.module.css';
 
@@ -16,14 +19,22 @@ const italicRanks = new Set([
   'variety', 'subvariety', 'form', 'subform',
 ]);
 
+const sectorOrigins = {
+  attach: { label: 'Attach sector', Icon: PlayArrow },
+  union: { label: 'Union sector', Icon: AccountTree },
+  merge: { label: 'Merge sector', Icon: MergeType },
+};
+
 type NodeId = EditorNode['id'];
 type TreeNode = EditorNode & { nameStatus?: string; terminalTaxonCount?: number; suggestion?: string };
 type AssemblyNode = TreeNode & { id: string; childCount?: number };
 type AssemblySuggestion = Omit<TreeNode, 'id'> & { usageId: string };
+type ProviderContext = { parent?: string; lineageId?: string };
 
 interface TreeProps {
   loadChildren: (parent: NodeId | null, offset: number, limit: number) => Promise<Page<TreeNode>>;
   loadLineage: (id: NodeId, signal?: AbortSignal) => Promise<TreeNode[] | null>;
+  loadProviders?: (ids: string[], context: ProviderContext) => Promise<Record<string, NodeProvider[]>>;
   search: (query: string, offset: number, limit: number, signal?: AbortSignal) => Promise<Page<TreeNode>>;
   selected: NodeId | undefined;
   selectedName?: string;
@@ -75,6 +86,81 @@ export function TaxonName({
       )}
       {badge && <span className={styles.synonym}>{badge}</span>}
     </>
+  );
+}
+
+function publicationLink(url: string): string | undefined {
+  try {
+    const link = new URL(url);
+    if (link.protocol === 'https:' || link.protocol === 'http:') return link.href;
+  } catch {
+    return undefined;
+  }
+  return undefined;
+}
+
+function ProviderLink({ provider }: { provider: NodeProvider }) {
+  const link = publicationLink(provider.url);
+  return link
+    ? <a href={link} target="_blank" rel="noreferrer">{provider.label}</a>
+    : <span>{provider.label}</span>;
+}
+
+function AssemblySourceBadge({ source }: { source: AssemblyNodeSource }) {
+  // ChecklistBank assigns a stable swatch to the dataset title across versions and sector actions.
+  let hash = 0;
+  const title = source.title || source.label;
+  for (let i = 0; i < title.length; i += 1) hash = (hash * 31 + title.charCodeAt(i)) % 0x1000000;
+  const backgroundColor = `#${[1, 256, 65536].map((divisor) =>
+    (Math.floor(hash / divisor) % 256).toString(16).padStart(2, '0')).join('')}`;
+  const color = getContrastRatio(backgroundColor, '#fff') >= 4.5 ? '#fff' : '#000';
+  const sector = source.sectorRoot && source.mode ? sectorOrigins[source.mode] : undefined;
+  const label = sector ? `${title} · ${sector.label}` : title;
+  const link = publicationLink(source.url);
+  const contents = (
+    <>
+      {sector && (
+        <sector.Icon
+          className={source.mode === 'union' ? sourceStyles.unionIcon : undefined}
+          aria-hidden="true"
+        />
+      )}
+      {source.label}
+    </>
+  );
+  const props = { className: sourceStyles.sourceBadge, style: { backgroundColor, color }, title: label };
+  return link
+    ? <a {...props} aria-label={sector ? `${source.label}, ${sector.label}` : undefined} href={link} target="_blank" rel="noreferrer">{contents}</a>
+    : <span {...props}>{contents}</span>;
+}
+
+function TaxonProvenance({ node, assembly }: { node: EditorNode; assembly: boolean }) {
+  if (assembly) {
+    return node.assemblySource ? <AssemblySourceBadge source={node.assemblySource} /> : null;
+  }
+  const providers = node.providers?.slice().sort((a, b) => a.label.localeCompare(b.label));
+  if (!providers?.length) return null;
+  if (providers.length > 3) {
+    return (
+      <details className={sourceStyles.providerDisclosure}>
+        <summary>Multiple providers</summary>
+        <ul className={sourceStyles.providerList}>
+          {providers.map((provider) => (
+            <li key={provider.datasetKey}><ProviderLink provider={provider} /></li>
+          ))}
+        </ul>
+      </details>
+    );
+  }
+  return (
+    <span className={sourceStyles.providers}>
+      {providers.map((provider, index) => (
+        <React.Fragment key={provider.datasetKey}>
+          {index > 0 && ', '}
+          <ProviderLink provider={provider} />
+        </React.Fragment>
+      ))}
+    </span>
   );
 }
 
@@ -190,6 +276,7 @@ export function TaxonomyAssemblyTree({ colApiUrl, revision, navigationVersion, s
 export default function TaxonomyEditorTree({
   loadChildren,
   loadLineage,
+  loadProviders,
   search,
   selected,
   selectedName,
@@ -206,6 +293,9 @@ export default function TaxonomyEditorTree({
   const generation = useRef(0);
   const [open, setOpen] = useState<Set<NodeId>>(new Set());
   const [extraNodes, setExtraNodes] = useState<Record<string, TreeNode>>({});
+  const [providersById, setProvidersById] = useState<Map<string, NodeProvider[]>>(new Map());
+  const requestedProviders = useRef(new Set<string>());
+  const mounted = useRef(false);
   const [selectedNode, setSelectedNode] = useState<EditorNode>();
   const [query, setQuery] = useState<string | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -224,6 +314,30 @@ export default function TaxonomyEditorTree({
     branchCache.current = next;
     setBranches(next);
   }, []);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const hydrateProviders = useCallback((nodes: TreeNode[], context: ProviderContext) => {
+    if (!loadProviders) return;
+    const ids = nodes.filter((node) => node.providers === undefined && !requestedProviders.current.has(String(node.id)))
+      .map((node) => String(node.id));
+    if (!ids.length) return;
+    ids.forEach((id) => requestedProviders.current.add(id));
+    void loadProviders(ids, context).then((resolved) => {
+      if (!mounted.current) return;
+      const known = ids.filter((id) => Object.hasOwn(resolved, id));
+      ids.filter((id) => !Object.hasOwn(resolved, id)).forEach((id) => requestedProviders.current.delete(id));
+      if (!known.length) return;
+      setProvidersById((previous) => {
+        const next = new Map(previous);
+        known.forEach((id) => next.set(id, resolved[id]));
+        return next;
+      });
+    }).catch(() => ids.forEach((id) => requestedProviders.current.delete(id)));
+  }, [loadProviders]);
 
   const loadPage = useCallback((parent: NodeId | null) => {
     const key = branchKey(parent);
@@ -244,6 +358,7 @@ export default function TaxonomyEditorTree({
           offset: page.items.length ? offset + page.items.length : page.total,
         };
         setBranch(key, { page: next });
+        hydrateProviders(page.items, { parent: parent === null ? undefined : String(parent) });
         return next;
       })
       .catch((error) => {
@@ -257,7 +372,7 @@ export default function TaxonomyEditorTree({
       });
     pendingPages.current.set(key, request);
     return request;
-  }, [loadChildren, setBranch]);
+  }, [hydrateProviders, loadChildren, setBranch]);
 
   useEffect(() => {
     void loadPage(null);
@@ -365,6 +480,12 @@ export default function TaxonomyEditorTree({
     if (!revealing) scrollToSelected(tree.current);
   }, [extraNodes, revealing, selected]);
 
+  useEffect(() => {
+    const lineage = Object.values(extraNodes);
+    const terminal = lineage.at(-1);
+    if (terminal) hydrateProviders(lineage, { lineageId: String(terminal.id) });
+  }, [extraNodes, hydrateProviders]);
+
   function selectNode(node: EditorNode, lineage?: TreeNode[]) {
     if (lineage) pinLineage(lineage);
     setSelectedNode(node);
@@ -458,22 +579,26 @@ export default function TaxonomyEditorTree({
                       </svg>
                     </button>
                   ) : <span className={sourceStyles.spacer} />}
-                  <button
-                    type="button"
-                    className={sourceStyles.nameButton}
-                    data-taxon-id={node.id}
-                    aria-pressed={selected === node.id}
-                    draggable={onDragNode ? true : undefined}
-                    onDragStart={onDragNode ? (event) => onDragNode(event, node) : undefined}
-                    onClick={() => selectNode(node, lineage)}
-                    onKeyDown={assembly ? (event) => navigateAssemblyRows(event, node, parent, expandable) : undefined}
-                  >
-                    <TaxonName node={node} italicize scientificNameClass={sourceStyles.scientificName} rankSeparator=":" nameStatus={node.nameStatus} />
-                    {!!node.pendingCount && <span className={styles.muted}> · {node.pendingCount.toLocaleString()} unmapped</span>}
-                    {node.terminalTaxonCount !== undefined && (
-                      <span> · {node.terminalTaxonCount.toLocaleString()} {node.terminalTaxonCount === 1 ? 'taxon' : 'taxa'}</span>
-                    )}
-                  </button>
+                  <div className={sourceStyles.taxonContent} data-selected={selected === node.id}>
+                    <button
+                      type="button"
+                      className={sourceStyles.nameButton}
+                      data-taxon-id={node.id}
+                      aria-pressed={selected === node.id}
+                      draggable={onDragNode ? true : undefined}
+                      onDragStart={onDragNode ? (event) => onDragNode(event, node) : undefined}
+                      onClick={() => selectNode(node, lineage)}
+                      onKeyDown={assembly ? (event) => navigateAssemblyRows(event, node, parent, expandable) : undefined}
+                    >
+                      <TaxonName node={node} italicize scientificNameClass={sourceStyles.scientificName} rankSeparator=":" nameStatus={node.nameStatus} />
+                      {!!node.pendingCount && <span className={styles.muted}> · {node.pendingCount.toLocaleString()} unmapped</span>}
+                      {node.terminalTaxonCount !== undefined && (
+                        <span> · {node.terminalTaxonCount.toLocaleString()} {node.terminalTaxonCount === 1 ? 'taxon' : 'taxa'}</span>
+                      )}
+                    </button>
+                    <TaxonProvenance node={node.providers === undefined && providersById.has(String(node.id))
+                      ? { ...node, providers: providersById.get(String(node.id)) } : node} assembly={assembly} />
+                  </div>
                 </div>
                 {open.has(node.id) && (
                   <div className={sourceStyles.branch}>

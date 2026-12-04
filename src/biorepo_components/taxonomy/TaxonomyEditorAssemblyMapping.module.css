@@ -21,6 +21,7 @@
 .coveragePhase { display: flex; flex-wrap: wrap; gap: 2px 8px; justify-content: space-between; }
 .coverageTrack { background: var(--tax-border); border-radius: 3px; height: 5px; overflow: hidden; }
 .coverageFill, .coverageActivity { background: var(--tax-primary); border-radius: inherit; display: block; height: 100%; }
+.coverageFill { transition: width 1.9s linear; }
 .coverageActivity {
   animation: coverageActivity 1.6s linear infinite;
   width: 35%;
@@ -32,6 +33,7 @@
   to { transform: translateX(286%); }
 }
 @media (prefers-reduced-motion: reduce) {
+  .coverageFill { transition: none; }
   .coverageActivity { animation: none; margin-inline: auto; }
 }
 .filter, .rules label { align-items: start; display: flex; gap: 6px; }
