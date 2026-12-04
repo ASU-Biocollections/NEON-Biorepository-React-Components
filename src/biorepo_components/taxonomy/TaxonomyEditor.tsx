@@ -25,7 +25,7 @@ import {
 } from './TaxonomyEditorDialogs';
 import TaxonomyEditorColReleases from './TaxonomyEditorColReleases';
 import {
-  AssemblyPendingNames, AssemblySavedSectors, AssemblySectorDialog, ReferenceCoverage, useReferenceScan,
+  AssemblyPendingNames, AssemblySavedSectors, AssemblySectorDialog, ReferenceCoverage, useReferenceCoverage,
 } from './TaxonomyEditorAssemblyMapping';
 import type {
   AssemblyDrop, PendingAssemblyName, ReferenceScan, SavedAssemblySector, SectorApplyResult,
@@ -99,7 +99,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [sourceRootId, setSourceRootId] = useState<string>();
   const [referenceSources, setReferenceSources] = useState<SourceDataset[]>();
   const [chooseDefaultReference, setChooseDefaultReference] = useState(true);
-  const [onlyUnmapped, setOnlyUnmapped] = useState(false);
+  const [onlyUnmapped, setOnlyUnmapped] = useState(true);
   const [pendingName, setPendingName] = useState<PendingAssemblyName>();
   const [requestedSourceSearch, setRequestedSourceSearch] = useState<string>();
   const [sectorDrop, setSectorDrop] = useState<AssemblyDrop>();
@@ -123,8 +123,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const inAssembly = tab === 'Assembly';
-  const referenceScan = useReferenceScan(apiUrl, csrfToken, inAssembly ? sourceDataset?.datasetKey : undefined, queueRevision);
-  const scanRunId = referenceScan.data?.status === 'complete' ? referenceScan.data.runId : undefined;
+  const referenceCoverage = useReferenceCoverage(apiUrl, csrfToken, inAssembly ? sourceDataset?.datasetKey : undefined, queueRevision);
+  const scanRunId = referenceCoverage.data?.runId;
   const filteredRunId = inAssembly && onlyUnmapped ? scanRunId : undefined;
 
   useEffect(() => {
@@ -215,7 +215,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     setSourceDataset(dataset);
     setSourceNode(undefined);
     setSourceRootId(rootId || undefined);
-    setOnlyUnmapped(false);
+    setOnlyUnmapped(true);
     setPendingName(undefined);
     setRequestedSourceSearch(undefined);
     setChooseDefaultReference(false);
@@ -238,7 +238,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     }
   }
 
-  function previewReference(node: EditorNode, targetTid: number) {
+  function previewReference(node: EditorNode, targetTid: number, queueId?: string) {
     if (!sourceDataset || busy) return;
     const target = selected?.tid === targetTid ? selected : undefined;
     const savedRule = savedAssemblySector && savedAssemblySector.datasetKey === sourceDataset?.datasetKey
@@ -248,6 +248,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       node,
       targetTid,
       targetName: target?.name,
+      scanRunId: queueId ? undefined : scanRunId,
+      queueId,
       mode: savedRule ?? (target?.rank && target.rank === node.rank ? 'union' : 'attach'),
     });
   }
@@ -272,7 +274,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     }
   }
 
-  function onSectorApplied(result: SectorApplyResult) {
+  function onSectorApplied(result: SectorApplyResult, appliedScanRunId: number) {
     setSectorDrop(undefined);
     setPendingName(undefined);
     setSourceNode(undefined);
@@ -280,18 +282,24 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     setNotice(`${result.mapped.toLocaleString()} names mapped · ${result.unresolved.toLocaleString()} need review.`);
     setSelectedRunId(result.runId);
     refreshView();
-    void referenceScan.reload();
+    const nextQueueRevision = queueRevision + 1;
+    if (appliedScanRunId === scanRunId) referenceCoverage.reload(nextQueueRevision);
+    setQueueRevision(nextQueueRevision);
   }
 
   function chooseReferenceMatch() {
-    const scanCandidateId = pendingName?.scanCandidateId;
-    if (!scanRunId || !scanCandidateId || !sourceNode) return;
+    if (!pendingName || !sourceNode || busy) return;
+    const { scanCandidateId } = pendingName;
+    if (!scanRunId || !scanCandidateId) {
+      if (typeof pendingName.id === 'string') previewReference(sourceNode, sectorTarget ?? 0, pendingName.id);
+      return;
+    }
     const sourceNodeId = String(sourceNode.id);
     mutate(async () => {
       const scan = await write<ReferenceScan>(apiUrl, csrfToken, 'choose-assembly-match', {
         scanRunId, scanCandidateId, sourceNodeId,
       });
-      referenceScan.accept(scan);
+      referenceCoverage.accept(scan);
       setPendingName((name) => name?.scanCandidateId === scanCandidateId
         ? { ...name, outcome: 'matched', reason: null, sourceNodeId } : name);
       setNotice('Reference match selected. Preview the classification to apply it.');
@@ -730,7 +738,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               {datasetPicker}
               {sourceDataset && (
                 <ReferenceCoverage
-                  scan={referenceScan}
+                  coverage={referenceCoverage.data}
                   filtered={onlyUnmapped}
                   onFilter={(filtered) => {
                     setOnlyUnmapped(filtered);
@@ -739,7 +747,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   }}
                 />
               )}
-              {sourceDataset && (!onlyUnmapped || filteredRunId) && (
+              {sourceDataset && (
                 <TaxonomyEditorTree
                   key={`${sourceDataset.datasetKey}:${filteredRunId ? `${filteredRunId}:${revision}` : ''}`}
                   loadChildren={loadSource}
@@ -758,7 +766,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               )}
               {sourceDataset && (
                 <div className={styles.actions}>
-                  {scanRunId !== undefined && pendingName?.scanCandidateId && pendingName.outcome !== 'matched' && (
+                  {pendingName && pendingName.outcome !== 'matched'
+                    && (typeof pendingName.id === 'string' || (scanRunId && pendingName.scanCandidateId)) && (
                     <button
                       type="button"
                       className={styles.button}
@@ -776,14 +785,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   >
                     {sectorTarget !== undefined ? 'Preview mapping to selected taxon' : 'Preview mapping at Assembly root'}
                   </button>
-                  {sectorDrop && scanRunId === undefined && (
-                    <>
-                      <span role="status">Waiting for reference coverage to preview {sectorDrop.node.name}.</span>
-                      <button type="button" className={styles.button} onClick={() => setSectorDrop(undefined)}>
-                        Cancel preview
-                      </button>
-                    </>
-                  )}
                 </div>
               )}
             </section>
@@ -1103,12 +1104,11 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           }}
         />
       )}
-      {inAssembly && sourceDataset && scanRunId !== undefined && sectorDrop && (
+      {inAssembly && sourceDataset && sectorDrop && (
         <AssemblySectorDialog
           apiUrl={apiUrl}
           csrfToken={csrfToken}
           dataset={sourceDataset}
-          scanRunId={scanRunId}
           drop={sectorDrop}
           onClose={() => setSectorDrop(undefined)}
           onApplied={onSectorApplied}

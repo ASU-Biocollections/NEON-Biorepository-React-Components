@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { EditorDialog } from './TaxonomyEditorDialogs';
 import { messageFor, read, write } from './TaxonomyEditorApi';
 import type { EditorNode, Page, SourceDataset } from './TaxonomyEditorApi';
@@ -28,151 +28,72 @@ export interface ReferenceScan {
   percentage: number;
 }
 
-interface ScanState {
-  data?: ReferenceScan;
-  busy: boolean;
-  error?: string;
-}
-
-interface ScanRequest {
-  key: string;
-  paused: boolean;
-}
-
-export function useReferenceScan(apiUrl: string, csrfToken: string, datasetKey: string | undefined,
+export function useReferenceCoverage(apiUrl: string, csrfToken: string, datasetKey: string | undefined,
   queueRevision: number) {
   const key = JSON.stringify([apiUrl, datasetKey, queueRevision]);
-  const [scans, setScans] = useState<Record<string, ScanState>>({});
-  const active = useRef<ScanRequest | null>(null);
-  const current = scans[key];
-
-  useEffect(() => () => {
-    if (active.current?.key === key) active.current = null;
-  }, [key]);
-
-  const scan = useCallback(async (previous?: ReferenceScan) => {
-    if (!datasetKey || active.current?.key === key) return;
-    const request = { key, paused: false };
-    active.current = request;
-    let data = previous;
-    let retried = false;
-    setScans((state) => ({ ...state, [key]: { data: previous, busy: true } }));
-    try {
-      let more: boolean;
-      do {
-        const running = data?.status === 'running' ? data : undefined;
-        // eslint-disable-next-line no-await-in-loop
-        data = await write<ReferenceScan>(apiUrl, csrfToken, 'sector-scan', {
-          datasetKey: running?.datasetKey ?? datasetKey,
-          runId: running?.runId,
-        });
-        if (active.current !== request) return;
-        const restart = data.status === 'stale' && !retried;
-        if (restart) retried = true;
-        more = !request.paused && (data.status === 'running' || restart);
-        const result = data;
-        const busy = more;
-        setScans((state) => ({ ...state, [key]: { data: result, busy } }));
-      } while (more);
-    } catch (error) {
-      if (active.current === request) {
-        const result = data;
-        setScans((state) => ({ ...state, [key]: { data: result, busy: false, error: messageFor(error) } }));
-      }
-    } finally {
-      if (active.current === request) active.current = null;
-    }
-  }, [apiUrl, csrfToken, datasetKey, key]);
+  const [results, setResults] = useState<Record<string, ReferenceScan>>({});
+  const requests = useRef(new Map<string, Promise<ReferenceScan>>());
+  const data = results[key];
 
   useEffect(() => {
-    if (!datasetKey || (current && !current.busy) || active.current?.key === key) return undefined;
-    const timer = window.setTimeout(() => { void scan(current?.data); }, 0);
-    return () => window.clearTimeout(timer);
-  }, [current, datasetKey, key, scan]);
+    if (!datasetKey || data) return undefined;
+    const pending = requests.current;
+    const request = pending.get(key)
+      ?? write<ReferenceScan>(apiUrl, csrfToken, 'prepare-assembly-reference', { datasetKey });
+    pending.set(key, request);
+    const forgetRequest = () => {
+      if (pending.get(key) === request) pending.delete(key);
+    };
+    let active = true;
+    void request.then((result) => {
+      if (result.status !== 'complete') forgetRequest();
+      else if (active) {
+        setResults((current) => ({ ...current, [key]: result }));
+        forgetRequest();
+      }
+    }, forgetRequest);
+    return () => { active = false; };
+  }, [apiUrl, csrfToken, data, datasetKey, key]);
 
-  function pause() {
-    if (active.current?.key === key) active.current.paused = true;
+  function accept(result: ReferenceScan) {
+    setResults((current) => (current[key]?.runId === result.runId
+      ? { ...current, [key]: result } : current));
   }
 
-  function accept(data: ReferenceScan) {
-    setScans((state) => (state[key]?.data?.runId === data.runId
-      ? { ...state, [key]: { data, busy: false } } : state));
+  function reload(nextQueueRevision: number) {
+    if (!data || !datasetKey) return;
+    const prepare = () => write<ReferenceScan>(apiUrl, csrfToken, 'prepare-assembly-reference', { datasetKey });
+    const request = read<ReferenceScan>(apiUrl, 'assembly-reference-progress', { runId: data.runId })
+      .then((result) => (result.status === 'complete' ? result : prepare()), prepare);
+    requests.current.set(JSON.stringify([apiUrl, datasetKey, nextQueueRevision]), request);
+    void request.catch(() => {});
   }
 
-  async function reload() {
-    if (!datasetKey || current?.data?.status !== 'complete') return;
-    const { runId } = current.data;
-    try {
-      const data = await write<ReferenceScan>(apiUrl, csrfToken, 'sector-scan', {
-        datasetKey: current.data.datasetKey, runId,
-      });
-      accept(data);
-    } catch (error) {
-      setScans((state) => (state[key]?.data?.runId === runId
-        ? { ...state, [key]: { ...state[key], error: messageFor(error) } } : state));
-    }
-  }
-
-  return {
-    data: current?.data,
-    busy: !current || current.busy,
-    error: current?.error,
-    resume: () => (current?.data?.status === 'complete' ? reload() : scan(current?.data)),
-    pause,
-    reload,
-    accept,
-  };
+  return { data, accept, reload };
 }
 
 export function ReferenceCoverage({
-  scan, filtered, onFilter,
+  coverage, filtered, onFilter,
 }: {
-  scan: ReturnType<typeof useReferenceScan>;
+  coverage?: ReferenceScan;
   filtered: boolean;
   onFilter: (filtered: boolean) => void;
 }) {
-  const { data, busy, error, resume, pause } = scan;
-  const completed = data?.status === 'complete';
-  const canResume = !busy && data?.status === 'running';
-  const canRetry = !busy && (error || data?.status === 'stale');
   return (
     <div className={mappingStyles.referenceOptions}>
-      <div className={styles.actions}>
-        <label className={mappingStyles.filter}>
-          <input
-            type="checkbox"
-            checked={filtered}
-            onChange={(event) => onFilter(event.target.checked)}
-          />
-          Unmapped names only
-        </label>
-        {busy && data?.status === 'running' && (
-          <button type="button" className={styles.button} onClick={pause}>Pause scan</button>
-        )}
-        {(canResume || canRetry) && (
-          <button type="button" className={styles.button} onClick={resume}>
-            {canRetry ? 'Retry scan' : 'Resume scan'}
-          </button>
-        )}
-      </div>
-      {error && <p className={styles.error} role="alert">{error}</p>}
-      {data?.status === 'stale' && !busy && (
-        <p className={styles.muted} role="status">The queue changed during the scan.</p>
-      )}
-      {(busy || canResume) && (
-        <p className={styles.muted} role="status">
-          {data?.status === 'running'
-            ? `${busy ? 'Checking reference' : 'Scan paused'} · ${data.scanned.toLocaleString()} of ${data.total.toLocaleString()} names`
-            : 'Starting reference scan…'}
-        </p>
-      )}
-      {completed && (
-        <p className={styles.muted} role="status">
-          <strong>{data.percentage}%</strong> found · {(data.found ?? data.matched + data.ambiguous).toLocaleString()} of{' '}
-          {data.total.toLocaleString()} unmapped names
-          {' · '}{data.matched.toLocaleString()} ready · {data.ambiguous.toLocaleString()} ambiguous
-        </p>
-      )}
+      <p className={styles.muted}>Coverage <strong>{coverage ? `${coverage.percentage.toLocaleString()}%` : '—'}</strong></p>
+      <label
+        className={mappingStyles.filter}
+        title={coverage ? undefined : 'The full reference is shown until coverage is available.'}
+      >
+        <input
+          type="checkbox"
+          checked={filtered}
+          disabled={!coverage}
+          onChange={(event) => onFilter(event.target.checked)}
+        />
+        Unmapped names only
+      </label>
     </div>
   );
 }
@@ -303,6 +224,8 @@ export interface AssemblyDrop {
   targetTid: number;
   targetName?: string;
   mode: SectorMode;
+  scanRunId?: number;
+  queueId?: string;
 }
 
 export interface SavedAssemblySector {
@@ -390,26 +313,43 @@ export interface SectorApplyResult {
 }
 
 export function AssemblySectorDialog({
-  apiUrl, csrfToken, dataset, scanRunId, drop, onClose, onApplied,
+  apiUrl, csrfToken, dataset, drop, onClose, onApplied,
 }: {
   apiUrl: string;
   csrfToken: string;
   dataset: SourceDataset;
-  scanRunId: number;
   drop: AssemblyDrop;
   onClose: () => void;
-  onApplied: (result: SectorApplyResult) => void;
+  onApplied: (result: SectorApplyResult, scanRunId: number) => void;
 }) {
   const [mode, setMode] = useState(drop.mode);
+  const [reference, setReference] = useState<{ runId?: number; error?: string }>();
   const [preview, setPreview] = useState<{ mode: SectorMode; data?: SectorPreview; error?: string }>();
   const [applying, setApplying] = useState(false);
   const [error, setError] = useState('');
   const current = preview?.mode === mode ? preview : undefined;
   const sourceNodeId = String(drop.node.id);
-  const { targetTid } = drop;
+  const { scanRunId: stagedRunId, queueId, targetTid } = drop;
+  const scanRunId = stagedRunId ?? reference?.runId;
+  const { datasetKey } = dataset;
   const canApply = !!current?.data && current.data.matched > current.data.conflicts && !applying;
 
   useEffect(() => {
+    if (stagedRunId !== undefined) return undefined;
+    let active = true;
+    const action = queueId ? 'prepare-assembly-match' : 'prepare-assembly-reference';
+    void write<ReferenceScan>(apiUrl, csrfToken, action, { datasetKey, sourceNodeId, queueId })
+      .then((result) => {
+        if (result.status !== 'complete') throw new Error('The reference branch could not be prepared. Try again.');
+        if (active) setReference({ runId: result.runId });
+      }).catch((err) => {
+        if (active) setReference({ error: messageFor(err) });
+      });
+    return () => { active = false; };
+  }, [apiUrl, csrfToken, datasetKey, queueId, sourceNodeId, stagedRunId]);
+
+  useEffect(() => {
+    if (scanRunId === undefined) return undefined;
     let active = true;
     write<SectorPreview>(apiUrl, csrfToken, 'preview-sector', {
       scanRunId, sourceNodeId, targetTid, mode,
@@ -422,14 +362,14 @@ export function AssemblySectorDialog({
   }, [apiUrl, csrfToken, mode, scanRunId, sourceNodeId, targetTid]);
 
   async function apply() {
-    if (!canApply || !current?.data) return;
+    if (!canApply || !current?.data || scanRunId === undefined) return;
     setApplying(true);
     setError('');
     try {
       const result = await write<SectorApplyResult>(apiUrl, csrfToken, 'apply-sector', {
         scanRunId, sourceNodeId, targetTid, mode, expectedVersion: current.data.version,
       });
-      onApplied(result);
+      onApplied(result, scanRunId);
     } catch (err) {
       setError(messageFor(err));
     } finally {
@@ -462,8 +402,10 @@ export function AssemblySectorDialog({
             </label>
           ))}
         </fieldset>
-        {!current && <p className={styles.muted} role="status">Checking this branch…</p>}
-        {(current?.error || error) && <p className={styles.error} role="alert">{error || current?.error}</p>}
+        {!current && !reference?.error && <p className={styles.muted} role="status">Preparing placement…</p>}
+        {(reference?.error || current?.error || error) && (
+          <p className={styles.error} role="alert">{error || current?.error || reference?.error}</p>
+        )}
         {current?.data && (
           <div aria-label="Mapping preview">
             <p>
