@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { EditorDialog } from './TaxonomyEditorDialogs';
 import { messageFor, read, write } from './TaxonomyEditorApi';
 import type { EditorNode, Page, SourceDataset } from './TaxonomyEditorApi';
@@ -29,7 +29,6 @@ export interface ReferenceScan {
 }
 
 interface ScanState {
-  key: string;
   data?: ReferenceScan;
   busy: boolean;
   error?: string;
@@ -40,66 +39,85 @@ interface ScanRequest {
   paused: boolean;
 }
 
-export function useReferenceScan(apiUrl: string, csrfToken: string, datasetKey: string | undefined) {
-  const key = JSON.stringify([apiUrl, datasetKey]);
-  const [state, setState] = useState<ScanState>();
+export function useReferenceScan(apiUrl: string, csrfToken: string, datasetKey: string | undefined,
+  queueRevision: number) {
+  const key = JSON.stringify([apiUrl, datasetKey, queueRevision]);
+  const [scans, setScans] = useState<Record<string, ScanState>>({});
   const active = useRef<ScanRequest | null>(null);
-  const current = state?.key === key ? state : undefined;
+  const current = scans[key];
 
   useEffect(() => () => {
     if (active.current?.key === key) active.current = null;
   }, [key]);
 
-  async function scan(force: boolean) {
-    if (!datasetKey || active.current?.key === key || (!force && current?.data?.status === 'complete')) return;
+  const scan = useCallback(async (previous?: ReferenceScan) => {
+    if (!datasetKey || active.current?.key === key) return;
     const request = { key, paused: false };
     active.current = request;
-    let data = force ? undefined : current?.data;
-    setState({ key, data, busy: true });
+    let data = previous;
+    let retried = false;
+    setScans((state) => ({ ...state, [key]: { data: previous, busy: true } }));
     try {
+      let more: boolean;
       do {
+        const running = data?.status === 'running' ? data : undefined;
         // eslint-disable-next-line no-await-in-loop
         data = await write<ReferenceScan>(apiUrl, csrfToken, 'sector-scan', {
-          datasetKey,
-          runId: data?.status === 'running' ? data.runId : undefined,
+          datasetKey: running?.datasetKey ?? datasetKey,
+          runId: running?.runId,
         });
         if (active.current !== request) return;
-        setState({ key, data, busy: data.status === 'running' && !request.paused });
-      } while (data.status === 'running' && !request.paused);
+        const restart = data.status === 'stale' && !retried;
+        if (restart) retried = true;
+        more = !request.paused && (data.status === 'running' || restart);
+        const result = data;
+        const busy = more;
+        setScans((state) => ({ ...state, [key]: { data: result, busy } }));
+      } while (more);
     } catch (error) {
-      if (active.current === request) setState({ key, data, busy: false, error: messageFor(error) });
+      if (active.current === request) {
+        const result = data;
+        setScans((state) => ({ ...state, [key]: { data: result, busy: false, error: messageFor(error) } }));
+      }
     } finally {
       if (active.current === request) active.current = null;
     }
-  }
+  }, [apiUrl, csrfToken, datasetKey, key]);
+
+  useEffect(() => {
+    if (!datasetKey || (current && !current.busy) || active.current?.key === key) return undefined;
+    const timer = window.setTimeout(() => { void scan(current?.data); }, 0);
+    return () => window.clearTimeout(timer);
+  }, [current, datasetKey, key, scan]);
 
   function pause() {
     if (active.current?.key === key) active.current.paused = true;
   }
 
   function accept(data: ReferenceScan) {
-    if (data.datasetKey === datasetKey) setState({ key, data, busy: false });
+    setScans((state) => (state[key]?.data?.runId === data.runId
+      ? { ...state, [key]: { data, busy: false } } : state));
   }
 
   async function reload() {
     if (!datasetKey || current?.data?.status !== 'complete') return;
     const { runId } = current.data;
     try {
-      const data = await write<ReferenceScan>(apiUrl, csrfToken, 'sector-scan', { datasetKey, runId });
-      setState((previous) => previous?.key === key && previous.data?.runId === runId
-        ? { key, data, busy: false } : previous);
+      const data = await write<ReferenceScan>(apiUrl, csrfToken, 'sector-scan', {
+        datasetKey: current.data.datasetKey, runId,
+      });
+      accept(data);
     } catch (error) {
-      setState((previous) => previous?.key === key && previous.data?.runId === runId
-        ? { ...previous, error: messageFor(error) } : previous);
+      setScans((state) => (state[key]?.data?.runId === runId
+        ? { ...state, [key]: { ...state[key], error: messageFor(error) } } : state));
     }
   }
 
   return {
     data: current?.data,
-    busy: !!current?.busy && active.current?.key === key,
+    busy: !current || current.busy,
     error: current?.error,
-    start: () => scan(false),
-    rescan: () => scan(true),
+    resume: () => (current?.data?.status === 'complete' ? reload() : scan(current?.data)),
     pause,
     reload,
     accept,
@@ -113,8 +131,10 @@ export function ReferenceCoverage({
   filtered: boolean;
   onFilter: (filtered: boolean) => void;
 }) {
-  const { data, busy, error, start, rescan, pause } = scan;
+  const { data, busy, error, resume, pause } = scan;
   const completed = data?.status === 'complete';
+  const canResume = !busy && data?.status === 'running';
+  const canRetry = !busy && (error || data?.status === 'stale');
   return (
     <div className={mappingStyles.referenceOptions}>
       <div className={styles.actions}>
@@ -122,23 +142,27 @@ export function ReferenceCoverage({
           <input
             type="checkbox"
             checked={filtered}
-            onChange={(event) => {
-              onFilter(event.target.checked);
-              if (event.target.checked && !completed && !busy) void start();
-            }}
+            onChange={(event) => onFilter(event.target.checked)}
           />
           Unmapped names only
         </label>
-        <button type="button" className={styles.button} onClick={completed ? rescan : busy ? pause : start}>
-          {completed ? 'Rescan reference' : busy ? 'Pause scan'
-            : data?.status === 'running' ? 'Resume scan' : 'Check coverage'}
-        </button>
+        {busy && data?.status === 'running' && (
+          <button type="button" className={styles.button} onClick={pause}>Pause scan</button>
+        )}
+        {(canResume || canRetry) && (
+          <button type="button" className={styles.button} onClick={resume}>
+            {canRetry ? 'Retry scan' : 'Resume scan'}
+          </button>
+        )}
       </div>
       {error && <p className={styles.error} role="alert">{error}</p>}
-      {data?.status === 'stale' && <p className={styles.muted} role="status">The queue changed. Check coverage again.</p>}
-      {!completed && busy && (
+      {data?.status === 'stale' && !busy && (
+        <p className={styles.muted} role="status">The queue changed during the scan.</p>
+      )}
+      {(busy || canResume) && (
         <p className={styles.muted} role="status">
-          {data ? `Checking reference · ${data.scanned.toLocaleString()} of ${data.total.toLocaleString()} names`
+          {data?.status === 'running'
+            ? `${busy ? 'Checking reference' : 'Scan paused'} · ${data.scanned.toLocaleString()} of ${data.total.toLocaleString()} names`
             : 'Starting reference scan…'}
         </p>
       )}
@@ -173,14 +197,13 @@ export interface PendingAssemblyName {
 const pendingPageSize = 20;
 
 export function AssemblyPendingNames({
-  apiUrl, revision, scanRunId, selected, onSelect, onManual,
+  apiUrl, revision, scanRunId, selected, onSelect,
 }: {
   apiUrl: string;
   revision: number;
   scanRunId?: number;
   selected?: PendingAssemblyName;
   onSelect: (name: PendingAssemblyName) => void;
-  onManual: () => void;
 }) {
   const [query, setQuery] = useState('');
   const [offset, setOffset] = useState(0);
@@ -212,7 +235,6 @@ export function AssemblyPendingNames({
     <section className={mappingStyles.pending} aria-label="Unmapped names">
       <div className={styles.sectionHeading}>
         <h3 className={styles.panelTitle}>Unmapped names{page ? ` (${page.total.toLocaleString()})` : ''}</h3>
-        <button type="button" className={styles.button} onClick={onManual}>Manual placement</button>
       </div>
       <input
         type="search"

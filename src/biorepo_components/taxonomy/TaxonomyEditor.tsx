@@ -30,9 +30,6 @@ import {
 import type {
   AssemblyDrop, PendingAssemblyName, ReferenceScan, SavedAssemblySector, SectorApplyResult,
 } from './TaxonomyEditorAssemblyMapping';
-import TaxonomyEditorMappingDialog from './TaxonomyEditorMappingDialog';
-import TaxonomyEditorNeonAssignmentDialog from './TaxonomyEditorNeonAssignmentDialog';
-import type { NeonMappingTarget } from './TaxonomyEditorNeonAssignmentDialog';
 import TaxonomyEditorNeonSync from './TaxonomyEditorNeonSync';
 import type {
   NeonSyncActivity, NeonSyncRun, NeonSyncSource,
@@ -55,7 +52,7 @@ interface EditorProps {
 
 type Tab = (typeof tabs)[number];
 type Dialog
-  = 'add-child' | 'edit' | 'move' | 'accepted-links' | 'unplace' | 'remap' | 'map';
+  = 'add-child' | 'edit' | 'move' | 'accepted-links' | 'unplace' | 'remap';
 type TaxonomyUpdate = { kind: 'refresh'; rootTid: number; datasetKey?: string | null }
   | { kind: 'map'; rootTid: number; datasetKey?: string | null; sourceRootId?: string | null }
   | { kind: 'neon'; group: string; groups?: string[] };
@@ -112,14 +109,13 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
   const [running, setRunning] = useState<TaxonomyRun>();
   const [neonActivity, setNeonActivity] = useState<NeonSyncActivity>();
-  const [neonAssignment, setNeonAssignment] = useState<NeonMappingTarget>();
   const stopAfterBatch = useRef(false);
   const selectedId = useRef<number | null>(null);
   const [neonSource, setNeonSource] = useState<NeonSyncSource>();
   const [neonSourceError, setNeonSourceError] = useState('');
   const [neonSelection, setNeonSelection] = useState<string[]>([]);
-  const [pendingPlacement, setPendingPlacement] = useState<BiorepoTaxon>();
   const [revision, setRevision] = useState(0);
+  const [queueRevision, setQueueRevision] = useState(0);
   const [navigationVersion, setNavigationVersion] = useState(0);
   const [version, setVersion] = useState<number>();
   const [error, setError] = useState('');
@@ -127,7 +123,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const inAssembly = tab === 'Assembly';
-  const referenceScan = useReferenceScan(apiUrl, csrfToken, inAssembly ? sourceDataset?.datasetKey : undefined);
+  const referenceScan = useReferenceScan(apiUrl, csrfToken, inAssembly ? sourceDataset?.datasetKey : undefined, queueRevision);
   const scanRunId = referenceScan.data?.status === 'complete' ? referenceScan.data.runId : undefined;
   const filteredRunId = inAssembly && onlyUnmapped ? scanRunId : undefined;
 
@@ -224,6 +220,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     setRequestedSourceSearch(undefined);
     setChooseDefaultReference(false);
     setSavedAssemblySector(undefined);
+    setSectorDrop(undefined);
   }
 
   function choosePendingName(name: PendingAssemblyName) {
@@ -242,7 +239,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   }
 
   function previewReference(node: EditorNode, targetTid: number) {
-    if (!scanRunId || busy) return;
+    if (!sourceDataset || busy) return;
     const target = selected?.tid === targetTid ? selected : undefined;
     const savedRule = savedAssemblySector && savedAssemblySector.datasetKey === sourceDataset?.datasetKey
       && savedAssemblySector.targetTid === targetTid && savedAssemblySector.sourceNodeId === String(node.id)
@@ -478,6 +475,11 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         throw err;
       } finally {
         setRunning(undefined);
+        if (run?.changed) {
+          setQueueRevision((value) => value + 1);
+          setPendingName(undefined);
+          setSectorDrop(undefined);
+        }
         refreshView();
         if (run?.runId ?? runId) {
           setSelectedRunId(run?.runId ?? runId ?? null);
@@ -645,8 +647,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       {notice && (
         <EditorMessage message={notice} role="status" onDismiss={() => setNotice('')} />
       )}
-      {running && !(running.kind === 'neon' && tab === 'NEON Sync')
-        && !(running.kind === 'map' && dialog === 'map') && (
+      {running && !(running.kind === 'neon' && tab === 'NEON Sync') && (
         <div className={styles.notice}>
           <div className={styles.actions}>
             <span role="status">
@@ -682,10 +683,10 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   revision,
                   navigationVersion,
                   onSelectionChange: selectTaxon,
-                  onReferenceDrop: scanRunId ? dropReference : undefined,
+                  onReferenceDrop: sourceDataset && !busy ? dropReference : undefined,
                 }}
               />
-              {scanRunId !== undefined && (
+              {sourceDataset && (
                 <div
                   className={mappingStyles.rootTarget}
                   onDragOver={(event) => {
@@ -708,7 +709,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                 scanRunId={scanRunId}
                 selected={pendingName}
                 onSelect={choosePendingName}
-                onManual={() => setDialog('map')}
               />
             </section>
             <section className={`${styles.assemblyPane} ${styles.assemblySource}`} aria-label="Source taxonomy">
@@ -748,7 +748,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   selected={sourceNode?.id ?? sourceRootId}
                   selectedName={sourceNode?.name}
                   requestedSearch={requestedSourceSearch}
-                  onDragNode={scanRunId && !busy ? dragReference : undefined}
+                  onDragNode={busy ? undefined : dragReference}
                   onSelect={(node) => {
                     setSourceNode(node);
                     setSourceRootId(String(node.id));
@@ -756,9 +756,9 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   }}
                 />
               )}
-              {sourceDataset && scanRunId !== undefined && (
+              {sourceDataset && (
                 <div className={styles.actions}>
-                  {pendingName?.scanCandidateId && pendingName.outcome !== 'matched' && (
+                  {scanRunId !== undefined && pendingName?.scanCandidateId && pendingName.outcome !== 'matched' && (
                     <button
                       type="button"
                       className={styles.button}
@@ -776,6 +776,14 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   >
                     {sectorTarget !== undefined ? 'Preview mapping to selected taxon' : 'Preview mapping at Assembly root'}
                   </button>
+                  {sectorDrop && scanRunId === undefined && (
+                    <>
+                      <span role="status">Waiting for reference coverage to preview {sectorDrop.node.name}.</span>
+                      <button type="button" className={styles.button} onClick={() => setSectorDrop(undefined)}>
+                        Cancel preview
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </section>
@@ -1058,25 +1066,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         />
       )}
 
-      {neonAssignment && (
-        <TaxonomyEditorNeonAssignmentDialog
-          apiUrl={apiUrl}
-          csrfToken={csrfToken}
-          target={neonAssignment}
-          onClose={() => {
-            setNeonAssignment(undefined);
-            setDialog('map');
-          }}
-          onAssigned={({ name }) => {
-            setNeonAssignment(undefined);
-            setError('');
-            setNotice(`NEON name linked to ${name}.`);
-            setDialog('map');
-            refreshView();
-          }}
-        />
-      )}
-
       {dialog === 'remap' && selected && (
         <RemapDialog
           apiUrl={apiUrl}
@@ -1123,51 +1112,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           drop={sectorDrop}
           onClose={() => setSectorDrop(undefined)}
           onApplied={onSectorApplied}
-        />
-      )}
-      {dialog === 'map' && (
-        <TaxonomyEditorMappingDialog
-          apiUrl={apiUrl}
-          revision={revision}
-          busy={busy}
-          initialStep="manual"
-          notice={notice}
-          error={error}
-          onDismissNotice={() => setNotice('')}
-          onDismissError={() => setError('')}
-          onClose={() => setDialog(null)}
-          onPlace={(taxon) => {
-            setDialog(null);
-            setPendingPlacement(taxon);
-          }}
-          onMapNeonName={(target) => {
-            setDialog(null);
-            setNeonAssignment(target);
-          }}
-          onApply={({ datasetKey, rootTid, sourceRootId }) => runUpdate(
-            { kind: 'map', rootTid: rootTid ?? 0, datasetKey, sourceRootId }, { openHistory: false },
-          )}
-          onPause={running?.kind === 'map' ? pauseUpdate : undefined}
-          progress={running?.kind === 'map'
-            ? `${(running.processed ?? 0).toLocaleString()} unmatched names checked.` : undefined}
-        />
-      )}
-      {pendingPlacement && (
-        <EditTaxonDialog
-          apiUrl={apiUrl}
-          csrfToken={csrfToken}
-          taxon={pendingPlacement}
-          placing
-          onClose={() => {
-            setPendingPlacement(undefined);
-            setDialog('map');
-          }}
-          onSaved={() => {
-            setPendingPlacement(undefined);
-            setNotice('NEON name placed in the taxonomy.');
-            setDialog('map');
-            refreshView();
-          }}
         />
       )}
       {dialog === 'unplace' && selected && (
