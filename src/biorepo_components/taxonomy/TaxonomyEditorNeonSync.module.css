@@ -104,10 +104,8 @@
 .disclosure > summary { cursor: pointer; width: fit-content; }
 .disclosure > summary:focus-visible { outline: 2px solid var(--tax-primary); outline-offset: 2px; }
 
-.sync :is(.requests, .changes) { margin: 5px 0; overflow-wrap: anywhere; }
-.sync .requests { padding-inline-start: 24px; }
-.sync .changes { list-style: none; padding-inline-start: 16px; }
-.sync .activity .disclosure :is(ol, ul) > li { color: inherit; font: inherit; }
+.sync .changes { list-style: none; margin: 5px 0; overflow-wrap: anywhere; padding-inline-start: 16px; }
+.sync .activity .disclosure ul > li { color: inherit; font: inherit; }
 
 .change { border-block-start: 1px solid var(--tax-border); padding-block: 5px; }
 .changeName { align-items: baseline; display: flex; flex-wrap: wrap; font-weight: 600; gap: 2px 8px; }

@@ -30,7 +30,7 @@ import TaxonomyEditorNeonAssignmentDialog from './TaxonomyEditorNeonAssignmentDi
 import type { NeonMappingTarget } from './TaxonomyEditorNeonAssignmentDialog';
 import TaxonomyEditorNeonSync from './TaxonomyEditorNeonSync';
 import type {
-  NeonSyncActivity, NeonSyncRequest, NeonSyncRun, NeonSyncSource,
+  NeonSyncActivity, NeonSyncRun, NeonSyncSource,
 } from './TaxonomyEditorNeonSync';
 import TaxonomyEditorHistory, { runLabel } from './TaxonomyEditorHistory';
 import type { TaxonomyRun } from './TaxonomyEditorHistory';
@@ -56,8 +56,6 @@ type TaxonomyUpdate = { kind: 'refresh'; rootTid: number; datasetKey?: string | 
   | { kind: 'neon'; group: string; groups?: string[] };
 const updateActions = { refresh: 'refresh', map: 'map-unplaced', neon: 'import-neon' } as const;
 type UpdateRun = TaxonomyRun & {
-  neonRequest?: NeonSyncRequest;
-  neonRequests?: NeonSyncRequest[];
   neonRuns?: NeonSyncRun[];
 };
 
@@ -292,11 +290,9 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         };
       let run: UpdateRun | undefined;
       let batchRunId = runId;
-      const neonRequests: NeonSyncRequest[] = [];
       const showNeonActivity = (activity: NeonSyncActivity) => setNeonActivity({
         ...activity,
         grouped,
-        requests: [...neonRequests],
         runs: run?.neonRuns ?? (run?.group ? [{ ...run, group: run.group }] : []),
       });
       try {
@@ -317,19 +313,14 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           run = await write<UpdateRun>(apiUrl, csrfToken, action, { ...fields, runId: batchRunId, groups });
           batchRunId = run.runId;
           setRunning(run);
-          if (isNeon) {
-            const pageRequests = run.neonRequests ?? (run.neonRequest ? [run.neonRequest] : []);
-            neonRequests.push(...pageRequests);
-            if (run.status === 'running') {
-              const currentGroup = pageRequests[0]?.group ?? run.group;
-              showNeonActivity({
-                running: true,
-                pausing: stopAfterBatch.current,
-                message: stopAfterBatch.current ? 'Pausing after the current batch…'
-                  : !grouped && currentGroup ? `Checking ${currentGroup.replaceAll('_', ' ')} names…` : 'Checking NEON names…',
-                detail: grouped ? undefined : neonCounts(run),
-              });
-            }
+          if (isNeon && run.status === 'running') {
+            showNeonActivity({
+              running: true,
+              pausing: stopAfterBatch.current,
+              message: stopAfterBatch.current ? 'Pausing after the current batch…'
+                : !grouped && run.group ? `Checking ${run.group.replaceAll('_', ' ')} names…` : 'Checking NEON names…',
+              detail: grouped ? undefined : neonCounts(run),
+            });
           }
           if (run.status === 'running' && !stopAfterBatch.current) {
             // eslint-disable-next-line no-await-in-loop

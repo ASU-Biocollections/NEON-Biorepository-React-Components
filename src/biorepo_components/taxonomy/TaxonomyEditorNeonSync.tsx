@@ -18,14 +18,6 @@ export interface NeonSyncSource {
   groupUrls?: Record<string, string>;
 }
 
-export interface NeonSyncRequest {
-  group: string;
-  url: string;
-  offset: number;
-  limit: number;
-  received?: number;
-}
-
 export interface NeonSyncRun {
   runId: number;
   group: string;
@@ -42,7 +34,6 @@ export interface NeonSyncActivity {
   grouped?: boolean;
   paused?: boolean;
   pausing?: boolean;
-  requests?: NeonSyncRequest[];
   runs?: NeonSyncRun[];
 }
 
@@ -104,42 +95,12 @@ function groupName(group: string) {
   return group.replaceAll('_', ' ');
 }
 
-function RequestDisclosure({ apiUrl, group, requests }: {
-  apiUrl?: string;
-  group?: string;
-  requests: NeonSyncRequest[];
-}) {
-  return (
-    <details className={styles.disclosure}>
-      <summary>
-        {group ? (
-          <><strong>{groupName(group)}</strong> · {requests.length} {requests.length === 1 ? 'request' : 'requests'}</>
-        ) : `API requests (${requests.length.toLocaleString()})`}
-      </summary>
-      <ol className={styles.requests}>
-        {requests.map((request, index) => (
-          <li key={`${request.url}:${index}`}>
-            <NeonApiLink apiUrl={apiUrl} url={request.url} />
-            {request.received !== undefined && (
-              <span className={styles.muted}>
-                {' · '}{request.received.toLocaleString()} records received
-              </span>
-            )}
-          </li>
-        ))}
-      </ol>
-    </details>
-  );
-}
-
 const groupStatuses = { pending: 'Queued', complete: 'Complete', cancelled: 'Cancelled', stale: 'Stale', failed: 'Failed' };
 const groupActivityOrder = { running: 0, pending: 1, complete: 2, cancelled: 2, stale: 2, failed: 2 };
 
-function GroupActivity({ apiUrl, run, activity, requests }: {
-  apiUrl?: string;
+function GroupActivity({ run, activity }: {
   run: NeonSyncRun;
   activity: NeonSyncActivity;
-  requests?: NeonSyncRequest[];
 }) {
   const titleId = useId();
   const checking = run.status === 'running' && activity.running;
@@ -161,7 +122,6 @@ function GroupActivity({ apiUrl, run, activity, requests }: {
         <dt>Added or updated</dt><dd>{(run.changed ?? 0).toLocaleString()}</dd>
         <dt>Need review</dt><dd>{(run.unresolved ?? 0).toLocaleString()}</dd>
       </dl>
-      {!!requests?.length && <RequestDisclosure apiUrl={apiUrl} requests={requests} />}
     </section>
   );
 }
@@ -330,12 +290,6 @@ export default function TaxonomyEditorNeonSync({
   const groups = Object.entries(source?.groups ?? {});
   const selectedCount = groups.filter(([group]) => selectedGroups.includes(group)).length;
   const allSelected = groups.length > 0 && selectedCount === groups.length;
-  const requestsByGroup = new Map<string, NeonSyncRequest[]>();
-  for (const request of activity?.requests ?? []) {
-    const groupRequests = requestsByGroup.get(request.group);
-    if (groupRequests) groupRequests.push(request);
-    else requestsByGroup.set(request.group, [request]);
-  }
   const runs = activity?.runs ?? [];
   const completedRuns = activity?.running ? [] : runs.filter((run) => run.status === 'complete');
   const groupRuns = activity?.grouped ? runs.filter((run) => !isNeonGroupBatch(run.group)) : [];
@@ -427,21 +381,7 @@ export default function TaxonomyEditorNeonSync({
         {activity && groupRuns.length > 0 && (
           <div className={styles.groupActivities}>
             {groupRuns.map((run) => (
-              <GroupActivity
-                key={run.runId}
-                apiUrl={apiUrl}
-                run={run}
-                activity={activity}
-                requests={requestsByGroup.get(run.group)}
-              />
-            ))}
-          </div>
-        )}
-        {!activity?.grouped && requestsByGroup.size > 0 && (
-          <div className={styles.activitySection}>
-            <h3 className={styles.title}>API requests</h3>
-            {[...requestsByGroup].map(([item, requests]) => (
-              <RequestDisclosure key={item} apiUrl={apiUrl} group={item} requests={requests} />
+              <GroupActivity key={run.runId} run={run} activity={activity} />
             ))}
           </div>
         )}
