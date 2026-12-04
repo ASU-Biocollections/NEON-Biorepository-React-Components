@@ -132,7 +132,7 @@ export default function BiorepoPage() {
   const taxonomySidebar = (
     <aside data-taxonomy-sidebar aria-label="Samples & Specimens">
       <header className="taxonomy-sidebar-heading">
-        <Typography variant="h5" component="h2" sx={{ fontSize: '1.125rem', lineHeight: 1.3, fontWeight: 700 }}>
+        <Typography variant="h5" component="h2" sx={{ fontWeight: 700 }}>
           Samples &amp; Specimens
         </Typography>
       </header>
@@ -144,7 +144,6 @@ export default function BiorepoPage() {
     <NeonPage
       breadcrumbs={breadcrumbs}
       breadcrumbHomeHref="https://www.neonscience.org/"
-      title={isTaxonomyEditor ? 'Taxonomy Editor' : undefined}
       sidebarLinks={hasCustomSidebar ? [] : sidebarLinks}
       sidebarFooter={isCollectionProfile || isTaxonomyEditor ? null : sidebarContact}
       sidebarContent={isTaxonomyEditor ? taxonomySidebar : hasSearchSidebar ? <BiorepoSearchSidebar /> : isSampleCatalog ? <div id="biorepo-catalog-filters" /> : isCollectionProfile ? <div id="biorepo-profile-navigation" /> : null}
@@ -183,31 +182,21 @@ export default function BiorepoPage() {
               boxShadow: 'none',
             },
           },
-          '#biorepo-page .taxonomy-editor-sidebar + [data-selenium="neon-page.content"]': {
-            paddingBlockStart: theme.spacing(1.5),
-            '& > [data-selenium="neon-page.breadcrumbs"]': { margin: 0 },
-            '& > #innertext.neon-taxonomy-editor-page': { paddingBlockStart: 0 },
-            '& > [data-selenium="neon-page.title"]': {
-              fontSize: '1.25rem',
-              fontWeight: 600,
-              lineHeight: 1.2,
-              margin: theme.spacing(0.5, 0, 1),
-            },
-          },
           '.taxonomy-sidebar-heading': {
             boxSizing: 'border-box',
             minBlockSize: 'var(--taxonomy-toolbar-offset, 0px)',
             position: 'relative',
-            padding: theme.spacing(1.5, 4, 1),
+            padding: theme.spacing(5, 5, 1, 4),
             '&::after': {
               content: '""',
               position: 'absolute',
               insetBlockEnd: 0,
-              insetInline: theme.spacing(4),
+              insetInline: theme.spacing(4, 2),
               borderBlockEnd: '1px solid #d6e0e7',
             },
             [theme.breakpoints.down('md')]: {
               minBlockSize: 0,
+              paddingBlockStart: theme.spacing(2.5),
               paddingInline: theme.spacing(2),
               '&::after': { insetInline: theme.spacing(2) },
             },

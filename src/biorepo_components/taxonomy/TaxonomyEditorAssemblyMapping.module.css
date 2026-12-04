@@ -15,7 +15,7 @@
   min-height: var(--tax-control-height);
   padding-block: 0;
 }
-@media (min-width: 960px) {
+@media (min-width: 900px) {
   :global(#neon-taxonomy-unmapped-sidebar) .pending {
     padding-block-start: var(--taxonomy-queue-inset, var(--tax-workspace-inset));
   }

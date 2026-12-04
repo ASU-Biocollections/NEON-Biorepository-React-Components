@@ -5,7 +5,7 @@
   --tax-border: #d6e0e7;
   --tax-low: #f4f8fb;
   --tax-paper: #fff;
-  --tax-workspace-inset: 8px;
+  --tax-workspace-inset: 5px;
   --tax-control-gap: 4px;
   --tax-control-height: 32px;
   color: var(--tax-text);
@@ -98,6 +98,7 @@
 .assemblySource {
   align-content: start;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   padding-inline-start: 7px;
   position: relative;
 }
@@ -289,7 +290,7 @@
   opacity: 0.57;
 }
 
-@media (min-width: 960px) {
+@media (min-width: 900px) {
   .toolbarWithSidebar { margin-block-end: 0; }
   .workspaceWithSidebar { margin-block-start: var(--tax-workspace-inset); }
 }
@@ -298,7 +299,7 @@
   .toolbar, .assemblyWorkspace { grid-template-columns: minmax(0, 1fr); }
   .assemblySource {
     border-block-start: 1px solid var(--tax-border);
-    padding-block-start: 8px;
+    padding-block-start: var(--tax-workspace-inset);
     padding-inline-start: 0;
   }
   .assemblySource::before { content: none; }
