@@ -700,6 +700,136 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     />
   ) : null;
 
+  const assemblySelection = inAssembly && selected ? (
+    <section
+      className={styles.assemblySelection}
+      aria-label="Selected Biorepository taxon"
+    >
+      <div className={styles.actions}>
+        <div>
+          <TaxonName node={selected} italicize />
+          {(selected.source || selectedReference) && (
+            <p className={styles.muted}>
+              {selectedReference
+                ? <a href={selectedReference} target="_blank" rel="noreferrer">{selected.source || 'Published source node'}</a>
+                : selected.source}
+            </p>
+          )}
+          {selected.status === 'unplaced' && <p className={styles.muted}>Awaiting placement</p>}
+          {selected.editorialOverride && (
+            <p className={styles.muted}>Manual classification</p>
+          )}
+          {activeSector && (
+            <p className={styles.muted}>
+              Assigned sector ·
+              {activeSector.label}
+            </p>
+          )}
+        </div>
+        <div className={styles.actions}>
+          <button
+            type="button"
+            className={styles.button}
+            disabled={busy}
+            onClick={() => setDialog('edit')}
+          >
+            Edit taxon
+          </button>
+          {sectorTarget !== undefined && (
+            <button
+              type="button"
+              className={styles.button}
+              disabled={busy}
+              onClick={() => setDialog('move')}
+            >
+              Move branch
+            </button>
+          )}
+          <button
+            type="button"
+            className={styles.button}
+            disabled={
+              busy
+              || selected.acceptedTid !== selected.tid
+              || selected.status === 'unplaced'
+            }
+            onClick={() => setDialog('add-child')}
+          >
+            Add child
+          </button>
+          {selected.acceptedTid && selected.acceptedTid !== selected.tid && (
+            <button
+              type="button"
+              className={styles.button}
+              disabled={busy}
+              onClick={() => setDialog('accepted-links')}
+            >
+              Accepted names
+            </button>
+          )}
+          {selected.acceptedTid && selected.status !== 'unplaced' && (
+            <button
+              type="button"
+              className={styles.button}
+              disabled={busy}
+              onClick={() => setDialog('unplace')}
+            >
+              Remove from tree
+            </button>
+          )}
+          <button
+            type="button"
+            className={styles.button}
+            disabled={busy}
+            onClick={() => setDialog('remap')}
+          >
+            Remap specimens
+          </button>
+        </div>
+      </div>
+      {selected.editorialOverride && (
+        <div>
+          <button
+            type="button"
+            className={styles.button}
+            disabled={busy}
+            onClick={() => clearOverride()}
+          >
+            Use assigned source on next refresh
+          </button>
+        </div>
+      )}
+      {sourceDataset && sectorTarget !== undefined && (
+        <details>
+          <summary>Branch source</summary>
+          <div className={styles.actions}>
+            <p className={styles.muted}>
+              {sourceTaxon ? `Source taxon · ${sourceTaxon}`
+                : 'The source taxon will be matched by scientific name.'}
+            </p>
+            {sourceRootId && (
+              <button
+                type="button"
+                className={styles.button}
+                onClick={() => selectSourceNode()}
+              >
+                Clear source taxon
+              </button>
+            )}
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={busy}
+              onClick={() => saveSource(sectorTarget)}
+            >
+              {activeSector ? 'Update branch source' : 'Assign branch source'}
+            </button>
+          </div>
+        </details>
+      )}
+    </section>
+  ) : null;
+
   return (
     <div className={styles.editor}>
       <div ref={toolbar} className={`${styles.toolbar}${sidebarTarget ? ` ${styles.toolbarWithSidebar}` : ''}`}>
@@ -820,25 +950,30 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                 selectedName={selected?.name}
                 onSelectionChange={selectTaxon}
                 onReferenceDrop={sourceDataset && !busy ? dropReference : undefined}
+                beforeTree={(
+                  <>
+                    {sourceDataset && (
+                      <div
+                        className={mappingStyles.rootTarget}
+                        onDragOver={(event) => {
+                          if (!event.dataTransfer.types.includes(referenceTaxonDragType)) return;
+                          event.preventDefault();
+                          event.dataTransfer.dropEffect = 'copy';
+                        }}
+                        onDrop={(event) => {
+                          if (!event.dataTransfer.types.includes(referenceTaxonDragType)) return;
+                          event.preventDefault();
+                          dropReference(0, event.dataTransfer.getData(referenceTaxonDragType));
+                        }}
+                      >
+                        Drop a reference branch here to map it at the Assembly root.
+                      </div>
+                    )}
+                    {assemblySelection}
+                    {!sidebarTarget && pendingNames}
+                  </>
+                )}
               />
-              {sourceDataset && (
-                <div
-                  className={mappingStyles.rootTarget}
-                  onDragOver={(event) => {
-                    if (!event.dataTransfer.types.includes(referenceTaxonDragType)) return;
-                    event.preventDefault();
-                    event.dataTransfer.dropEffect = 'copy';
-                  }}
-                  onDrop={(event) => {
-                    if (!event.dataTransfer.types.includes(referenceTaxonDragType)) return;
-                    event.preventDefault();
-                    dropReference(0, event.dataTransfer.getData(referenceTaxonDragType));
-                  }}
-                >
-                  Drop a reference branch here to map it at the Assembly root.
-                </div>
-              )}
-              {!sidebarTarget && pendingNames}
             </section>
             <section className={`${styles.assemblyPane} ${styles.assemblySource}`} aria-label="Source taxonomy">
               <div className={styles.sectionHeading}>
@@ -882,162 +1017,33 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   requestedSearch={requestedSourceSearch}
                   onDragNode={busy ? undefined : dragReference}
                   onSelect={selectSourceNode}
-                />
-              )}
-              {sourceDataset && (
-                <div className={styles.actions}>
-                  {pendingName && pendingName.outcome !== 'matched'
-                    && (typeof pendingName.id === 'string' || (scanRunId && pendingName.scanCandidateId)) && (
-                    <button
-                      type="button"
-                      className={styles.button}
-                      disabled={!sourceNode || busy}
-                      onClick={chooseReferenceMatch}
-                    >
-                      Use selected reference for this name
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={styles.button}
-                    disabled={!sourceNode || busy}
-                    onClick={() => { if (sourceNode) previewReference(sourceNode, sectorTarget ?? 0); }}
-                  >
-                    {sectorTarget !== undefined ? 'Preview mapping to selected taxon' : 'Preview mapping at Assembly root'}
-                  </button>
-                </div>
-              )}
-            </section>
-          </div>
-          {selected && (
-            <section
-              className={styles.assemblySelection}
-              aria-label="Selected Biorepository taxon"
-            >
-              <div className={styles.actions}>
-                <div>
-                  <TaxonName node={selected} italicize />
-                  {(selected.source || selectedReference) && (
-                    <p className={styles.muted}>
-                      {selectedReference
-                        ? <a href={selectedReference} target="_blank" rel="noreferrer">{selected.source || 'Published source node'}</a>
-                        : selected.source}
-                    </p>
-                  )}
-                  {selected.status === 'unplaced' && <p className={styles.muted}>Awaiting placement</p>}
-                  {selected.editorialOverride && (
-                    <p className={styles.muted}>Manual classification</p>
-                  )}
-                  {activeSector && (
-                    <p className={styles.muted}>
-                      Assigned sector ·
-                      {activeSector.label}
-                    </p>
-                  )}
-                </div>
-                <div className={styles.actions}>
-                  <button
-                    type="button"
-                    className={styles.button}
-                    disabled={busy}
-                    onClick={() => setDialog('edit')}
-                  >
-                    Edit taxon
-                  </button>
-                  {sectorTarget !== undefined && (
-                    <button
-                      type="button"
-                      className={styles.button}
-                      disabled={busy}
-                      onClick={() => setDialog('move')}
-                    >
-                      Move branch
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={styles.button}
-                    disabled={
-                      busy
-                      || selected.acceptedTid !== selected.tid
-                      || selected.status === 'unplaced'
-                    }
-                    onClick={() => setDialog('add-child')}
-                  >
-                    Add child
-                  </button>
-                  {selected.acceptedTid && selected.acceptedTid !== selected.tid && (
-                    <button
-                      type="button"
-                      className={styles.button}
-                      disabled={busy}
-                      onClick={() => setDialog('accepted-links')}
-                    >
-                      Accepted names
-                    </button>
-                  )}
-                  {selected.acceptedTid && selected.status !== 'unplaced' && (
-                    <button
-                      type="button"
-                      className={styles.button}
-                      disabled={busy}
-                      onClick={() => setDialog('unplace')}
-                    >
-                      Remove from tree
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    className={styles.button}
-                    disabled={busy}
-                    onClick={() => setDialog('remap')}
-                  >
-                    Remap specimens
-                  </button>
-                </div>
-              </div>
-              {selected.editorialOverride && (
-                <div>
-                  <button
-                    type="button"
-                    className={styles.button}
-                    disabled={busy}
-                    onClick={() => clearOverride()}
-                  >
-                    Use assigned source on next refresh
-                  </button>
-                </div>
-              )}
-              {sourceDataset && sectorTarget !== undefined && (
-                <details>
-                  <summary>Branch source</summary>
-                  <div className={styles.actions}>
-                    <p className={styles.muted}>
-                      {sourceTaxon ? `Source taxon · ${sourceTaxon}`
-                        : 'The source taxon will be matched by scientific name.'}
-                    </p>
-                    {sourceRootId && (
+                  beforeTree={(
+                    <div className={`${styles.actions} ${styles.mappingActions}`}>
+                      {pendingName && pendingName.outcome !== 'matched'
+                        && (typeof pendingName.id === 'string' || (scanRunId && pendingName.scanCandidateId)) && (
+                        <button
+                          type="button"
+                          className={styles.button}
+                          disabled={!sourceNode || busy}
+                          onClick={chooseReferenceMatch}
+                        >
+                          Use selected reference for this name
+                        </button>
+                      )}
                       <button
                         type="button"
                         className={styles.button}
-                        onClick={() => selectSourceNode()}
+                        disabled={!sourceNode || busy}
+                        onClick={() => { if (sourceNode) previewReference(sourceNode, sectorTarget ?? 0); }}
                       >
-                        Clear source taxon
+                        {sectorTarget !== undefined ? 'Preview mapping to selected taxon' : 'Preview mapping at Assembly root'}
                       </button>
-                    )}
-                    <button
-                      type="button"
-                      className={styles.primary}
-                      disabled={busy}
-                      onClick={() => saveSource(sectorTarget)}
-                    >
-                      {activeSector ? 'Update branch source' : 'Assign branch source'}
-                    </button>
-                  </div>
-                </details>
+                    </div>
+                  )}
+                />
               )}
             </section>
-          )}
+          </div>
         </>
       )}
 

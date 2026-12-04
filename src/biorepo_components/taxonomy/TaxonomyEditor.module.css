@@ -156,6 +156,7 @@
 .assemblySelection .actions { gap: 5px; }
 .editor .assemblySelection p { font-size: inherit; line-height: inherit; margin: 0; }
 .assemblySelection .button, .assemblySelection .primary { min-height: 26px; padding: 2px 8px; }
+.mappingActions { margin-block: 6px; }
 
 .panel {
   background: var(--tax-paper);
