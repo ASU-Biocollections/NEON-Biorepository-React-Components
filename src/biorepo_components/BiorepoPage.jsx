@@ -183,10 +183,12 @@ export default function BiorepoPage() {
             },
           },
           '.taxonomy-sidebar-heading': {
+            alignContent: 'center',
             boxSizing: 'border-box',
+            display: 'grid',
             minBlockSize: 'var(--taxonomy-toolbar-offset, 0px)',
             position: 'relative',
-            padding: theme.spacing(5, 5, 1, 4),
+            padding: theme.spacing(1, 5, 1, 4),
             '&::after': {
               content: '""',
               position: 'absolute',

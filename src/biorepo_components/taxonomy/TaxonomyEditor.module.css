@@ -105,7 +105,7 @@
 .assemblySource::before {
   border-inline-start: 1px solid var(--tax-border);
   content: '';
-  inset-block: 0 var(--tax-workspace-inset);
+  inset-block: 2px var(--tax-workspace-inset);
   inset-inline-start: 0;
   pointer-events: none;
   position: absolute;
@@ -143,20 +143,6 @@
 }
 .sectionHeading .button svg { font-size: 15px; }
 
-.assemblySelection {
-  align-items: center;
-  border-block-start: 1px solid var(--tax-border);
-  display: flex;
-  flex-wrap: wrap;
-  font-size: 13px;
-  gap: 6px 12px;
-  justify-content: space-between;
-  margin-block-start: 8px;
-  padding-block: 6px;
-}
-.assemblySelection .actions { gap: 5px; }
-.editor .assemblySelection p { font-size: inherit; line-height: inherit; margin: 0; }
-.assemblySelection .button, .assemblySelection .primary { min-height: 26px; padding: 2px 8px; }
 .mappingActions { margin-block: 6px; }
 
 .panel {

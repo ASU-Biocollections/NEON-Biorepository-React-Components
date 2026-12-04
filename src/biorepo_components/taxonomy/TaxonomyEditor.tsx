@@ -18,13 +18,7 @@ import type {
   Sector,
   SourceDataset,
 } from './TaxonomyEditorApi';
-import {
-  AcceptedLinksDialog,
-  EditTaxonDialog,
-  EditorDialog,
-  MoveBranchDialog,
-  RemapDialog,
-} from './TaxonomyEditorDialogs';
+import { EditorDialog } from './TaxonomyEditorDialogs';
 import TaxonomyEditorColReleases from './TaxonomyEditorColReleases';
 import {
   AssemblyPendingNames, AssemblySavedSectors, AssemblySectorDialog, ReferenceCoverage, useReferenceCoverage,
@@ -38,7 +32,7 @@ import type {
 } from './TaxonomyEditorNeonSync';
 import TaxonomyEditorHistory, { runLabel } from './TaxonomyEditorHistory';
 import type { TaxonomyRun } from './TaxonomyEditorHistory';
-import TaxonomyEditorTree, { TaxonName, TaxonomyAssemblyTree } from './TaxonomyEditorTree';
+import TaxonomyEditorTree, { TaxonomyAssemblyTree } from './TaxonomyEditorTree';
 import TaxonomyEditorDatasetPicker from './TaxonomyEditorDatasetPicker';
 import styles from './TaxonomyEditor.module.css';
 import mappingStyles from './TaxonomyEditorAssemblyMapping.module.css';
@@ -52,8 +46,6 @@ interface EditorProps {
 }
 
 type Tab = (typeof tabs)[number];
-type Dialog
-  = 'add-child' | 'edit' | 'move' | 'accepted-links' | 'unplace' | 'remap';
 type TaxonomyUpdate = { kind: 'refresh'; rootTid: number; datasetKey?: string | null }
   | { kind: 'map'; rootTid: number; datasetKey?: string | null; sourceRootId?: string | null }
   | { kind: 'neon'; group: string; groups?: string[] };
@@ -124,7 +116,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [sidebarTarget] = useState(() => typeof document === 'undefined' ? null
     : document.getElementById('neon-taxonomy-unmapped-sidebar'));
   const [tab, setTab] = useState<Tab>('Assembly');
-  const [dialog, setDialog] = useState<Dialog | null>(null);
   const [selected, setSelected] = useState<BiorepoTaxon>();
   const [reference, setReference] = useState(referenceLocation);
   const [referenceDatasets, setReferenceDatasets] = useState<Record<string, SourceDataset>>({});
@@ -655,28 +646,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     });
   }
 
-  function unplace() {
-    if (!selected) return;
-    mutate(async () => {
-      await write(apiUrl, csrfToken, 'unplace', { tid: selected.tid });
-      setDialog(null);
-      setNotice(`${selected.name} removed from the tree.`);
-      refreshView();
-    });
-  }
-
-  function clearOverride() {
-    if (!selected) return;
-    mutate(async () => {
-      await write(apiUrl, csrfToken, 'clear-override', { tid: selected.tid });
-      setNotice('The next refresh will use the assigned source for this name.');
-      refreshView();
-    });
-  }
-
-  const activeSector = selected && sectors?.find((sector) => sector.rootTid === selected.tid);
-  const sourceTaxon = sourceNode?.name || sourceRootId;
-  const selectedReference = selected?.sourceUrl && /^https?:\/\//i.test(selected.sourceUrl) ? selected.sourceUrl : undefined;
   const sectorTarget = selected && selected.acceptedTid === selected.tid && selected.status !== 'unplaced'
     ? selected.tid : undefined;
   const selectedNeonGroups = Object.keys(neonSource?.groups ?? {}).filter((group) => neonSelection.includes(group));
@@ -698,136 +667,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       selected={pendingName}
       onSelect={choosePendingName}
     />
-  ) : null;
-
-  const assemblySelection = inAssembly && selected ? (
-    <section
-      className={styles.assemblySelection}
-      aria-label="Selected Biorepository taxon"
-    >
-      <div className={styles.actions}>
-        <div>
-          <TaxonName node={selected} italicize />
-          {(selected.source || selectedReference) && (
-            <p className={styles.muted}>
-              {selectedReference
-                ? <a href={selectedReference} target="_blank" rel="noreferrer">{selected.source || 'Published source node'}</a>
-                : selected.source}
-            </p>
-          )}
-          {selected.status === 'unplaced' && <p className={styles.muted}>Awaiting placement</p>}
-          {selected.editorialOverride && (
-            <p className={styles.muted}>Manual classification</p>
-          )}
-          {activeSector && (
-            <p className={styles.muted}>
-              Assigned sector ·
-              {activeSector.label}
-            </p>
-          )}
-        </div>
-        <div className={styles.actions}>
-          <button
-            type="button"
-            className={styles.button}
-            disabled={busy}
-            onClick={() => setDialog('edit')}
-          >
-            Edit taxon
-          </button>
-          {sectorTarget !== undefined && (
-            <button
-              type="button"
-              className={styles.button}
-              disabled={busy}
-              onClick={() => setDialog('move')}
-            >
-              Move branch
-            </button>
-          )}
-          <button
-            type="button"
-            className={styles.button}
-            disabled={
-              busy
-              || selected.acceptedTid !== selected.tid
-              || selected.status === 'unplaced'
-            }
-            onClick={() => setDialog('add-child')}
-          >
-            Add child
-          </button>
-          {selected.acceptedTid && selected.acceptedTid !== selected.tid && (
-            <button
-              type="button"
-              className={styles.button}
-              disabled={busy}
-              onClick={() => setDialog('accepted-links')}
-            >
-              Accepted names
-            </button>
-          )}
-          {selected.acceptedTid && selected.status !== 'unplaced' && (
-            <button
-              type="button"
-              className={styles.button}
-              disabled={busy}
-              onClick={() => setDialog('unplace')}
-            >
-              Remove from tree
-            </button>
-          )}
-          <button
-            type="button"
-            className={styles.button}
-            disabled={busy}
-            onClick={() => setDialog('remap')}
-          >
-            Remap specimens
-          </button>
-        </div>
-      </div>
-      {selected.editorialOverride && (
-        <div>
-          <button
-            type="button"
-            className={styles.button}
-            disabled={busy}
-            onClick={() => clearOverride()}
-          >
-            Use assigned source on next refresh
-          </button>
-        </div>
-      )}
-      {sourceDataset && sectorTarget !== undefined && (
-        <details>
-          <summary>Branch source</summary>
-          <div className={styles.actions}>
-            <p className={styles.muted}>
-              {sourceTaxon ? `Source taxon · ${sourceTaxon}`
-                : 'The source taxon will be matched by scientific name.'}
-            </p>
-            {sourceRootId && (
-              <button
-                type="button"
-                className={styles.button}
-                onClick={() => selectSourceNode()}
-              >
-                Clear source taxon
-              </button>
-            )}
-            <button
-              type="button"
-              className={styles.primary}
-              disabled={busy}
-              onClick={() => saveSource(sectorTarget)}
-            >
-              {activeSector ? 'Update branch source' : 'Assign branch source'}
-            </button>
-          </div>
-        </details>
-      )}
-    </section>
   ) : null;
 
   return (
@@ -950,28 +789,23 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                 selectedName={selected?.name}
                 onSelectionChange={selectTaxon}
                 onReferenceDrop={sourceDataset && !busy ? dropReference : undefined}
-                beforeTree={(
-                  <>
-                    {sourceDataset && (
-                      <div
-                        className={mappingStyles.rootTarget}
-                        onDragOver={(event) => {
-                          if (!event.dataTransfer.types.includes(referenceTaxonDragType)) return;
-                          event.preventDefault();
-                          event.dataTransfer.dropEffect = 'copy';
-                        }}
-                        onDrop={(event) => {
-                          if (!event.dataTransfer.types.includes(referenceTaxonDragType)) return;
-                          event.preventDefault();
-                          dropReference(0, event.dataTransfer.getData(referenceTaxonDragType));
-                        }}
-                      >
-                        Drop a reference branch here to map it at the Assembly root.
-                      </div>
-                    )}
-                    {assemblySelection}
-                    {!sidebarTarget && pendingNames}
-                  </>
+                beforeTree={!sidebarTarget && pendingNames}
+                beforeNodes={sourceDataset && (
+                  <div
+                    className={mappingStyles.rootTarget}
+                    onDragOver={(event) => {
+                      if (busy || !event.dataTransfer.types.includes(referenceTaxonDragType)) return;
+                      event.preventDefault();
+                      event.dataTransfer.dropEffect = 'copy';
+                    }}
+                    onDrop={(event) => {
+                      if (busy || !event.dataTransfer.types.includes(referenceTaxonDragType)) return;
+                      event.preventDefault();
+                      dropReference(0, event.dataTransfer.getData(referenceTaxonDragType));
+                    }}
+                  >
+                    Drop a reference branch here to map it at the Assembly root.
+                  </div>
                 )}
               />
             </section>
@@ -1190,43 +1024,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         />
       )}
 
-      {dialog === 'remap' && selected && (
-        <RemapDialog
-          apiUrl={apiUrl}
-          csrfToken={csrfToken}
-          taxon={selected}
-          onClose={() => {
-            setDialog(null);
-            refreshView();
-          }}
-        />
-      )}
-      {dialog === 'accepted-links' && selected && (
-        <AcceptedLinksDialog
-          apiUrl={apiUrl}
-          csrfToken={csrfToken}
-          taxon={selected}
-          onClose={() => setDialog(null)}
-          onChanged={(taxon) => {
-            setSelected(taxon);
-            setRevision((n) => n + 1);
-          }}
-        />
-      )}
-      {dialog === 'move' && selected && (
-        <MoveBranchDialog
-          apiUrl={apiUrl}
-          csrfToken={csrfToken}
-          taxon={selected}
-          onClose={() => setDialog(null)}
-          onMoved={(tid) => {
-            setDialog(null);
-            setNotice('Branch moved.');
-            refreshView();
-            showTaxonInAssembly(tid);
-          }}
-        />
-      )}
       {inAssembly && sourceDataset && sectorDrop && (
         <AssemblySectorDialog
           apiUrl={apiUrl}
@@ -1235,51 +1032,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           drop={sectorDrop}
           onClose={() => setSectorDrop(undefined)}
           onApplied={onSectorApplied}
-        />
-      )}
-      {dialog === 'unplace' && selected && (
-        <EditorDialog
-          title={`Remove ${selected.name} from the tree`}
-          onClose={() => setDialog(null)}
-          busy={busy}
-        >
-          <div className={styles.form}>
-            <p>
-              The taxon will still be available to editors by scientific name. Its specimen
-              links will stay in place.
-            </p>
-            {error && (
-              <p className={styles.error} role="alert">
-                {error}
-              </p>
-            )}
-            <div>
-              <button
-                type="button"
-                className={styles.primary}
-                onClick={unplace}
-                disabled={busy}
-              >
-                Remove from tree
-              </button>
-            </div>
-          </div>
-        </EditorDialog>
-      )}
-      {(dialog === 'add-child' || dialog === 'edit') && selected && (
-        <EditTaxonDialog
-          apiUrl={apiUrl}
-          csrfToken={csrfToken}
-          taxon={dialog === 'edit' ? selected : undefined}
-          initialParent={dialog === 'add-child' ? selected : undefined}
-          onClose={() => setDialog(null)}
-          onSaved={(tid) => {
-            setDialog(null);
-            setNotice('Taxon saved.');
-            setRevision((n) => n + 1);
-            if (selectedId.current === tid) loadSelected(tid);
-            showTaxonInAssembly(tid);
-          }}
         />
       )}
       {sectorToRemove && (

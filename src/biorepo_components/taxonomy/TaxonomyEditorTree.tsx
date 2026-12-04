@@ -41,6 +41,7 @@ interface TreeProps {
   selectedLineage?: TreeNode[];
   requestedSearch?: { name: string };
   beforeTree?: ReactNode;
+  beforeNodes?: ReactNode;
   assembly?: boolean;
   onSelect: (node: EditorNode) => void;
   onDragNode?: (event: DragEvent<HTMLButtonElement>, node: EditorNode) => void;
@@ -200,12 +201,15 @@ function assemblyNode(node: AssemblyNode): TreeNode {
   return { ...node, hasChildren: node.hasChildren ?? (node.childCount === undefined ? undefined : node.childCount > 0) };
 }
 
-export function TaxonomyAssemblyTree({ colApiUrl, revision, navigationVersion, selectedName, beforeTree, onSelectionChange, onReferenceDrop }: {
+export function TaxonomyAssemblyTree({
+  colApiUrl, revision, navigationVersion, selectedName, beforeTree, beforeNodes, onSelectionChange, onReferenceDrop,
+}: {
   colApiUrl: string;
   revision: number;
   navigationVersion: number;
   selectedName?: string;
   beforeTree?: ReactNode;
+  beforeNodes?: ReactNode;
   onSelectionChange: (tid: number | null) => void;
   onReferenceDrop?: (tid: number, source: string) => void;
 }) {
@@ -240,7 +244,7 @@ export function TaxonomyAssemblyTree({ colApiUrl, revision, navigationVersion, s
 
   const loadLineage = useCallback(async (id: NodeId, signal?: AbortSignal) => {
     const lineage = await readAssembly<AssemblyNode[]>(`tree/${encodeURIComponent(String(id))}`, {}, signal);
-    // Unplaced names can be selected for editing before they have a tree path.
+    // Unplaced names can be selected before they have a tree path.
     return lineage.length ? lineage.map(assemblyNode) : null;
   }, [readAssembly]);
 
@@ -270,6 +274,7 @@ export function TaxonomyAssemblyTree({ colApiUrl, revision, navigationVersion, s
       selected={tid}
       selectedName={selectedName}
       beforeTree={beforeTree}
+      beforeNodes={beforeNodes}
       onSelect={select}
       onReferenceDrop={onReferenceDrop}
     />
@@ -286,6 +291,7 @@ export default function TaxonomyEditorTree({
   selectedLineage,
   requestedSearch,
   beforeTree,
+  beforeNodes,
   assembly = false,
   onSelect,
   onDragNode,
@@ -692,6 +698,7 @@ export default function TaxonomyEditorTree({
           [`& .${styles.rank}`]: { color: 'var(--source-tree-rank)', fontSize: 'inherit' },
         })}
       >
+        {beforeNodes}
         {renderNodes(null)}
       </Box>
     </>
