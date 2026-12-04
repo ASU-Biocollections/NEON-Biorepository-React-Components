@@ -306,8 +306,7 @@ export default function TaxonomyEditorNeonSync({
         {!source && !sourceError && <p className={styles.muted} role="status">Loading taxon groups…</p>}
         {source && (
           <div className={styles.syncDates}>
-            <table className={styles.syncDatesTable}>
-              <caption>Last Synced</caption>
+            <table className={styles.syncDatesTable} aria-label="Taxon group sync dates">
               <thead>
                 <tr>
                   <th className={styles.selectGroup} scope="col">
@@ -321,7 +320,7 @@ export default function TaxonomyEditorNeonSync({
                     />
                   </th>
                   <th scope="col">Taxon group</th>
-                  <th scope="col">Date and time</th>
+                  <th scope="col">Last Synced</th>
                 </tr>
               </thead>
               <tbody>
@@ -387,7 +386,7 @@ export default function TaxonomyEditorNeonSync({
         )}
         {apiUrl && completedRuns.length > 0 && (
           <div className={styles.activitySection}>
-            <h3 className={styles.title}>Changes by taxon group</h3>
+            <h3 className={styles.title}>Changes</h3>
             {completedRuns.map((run) => (
               <RunDisclosure
                 key={run.runId}
