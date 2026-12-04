@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react';
+import type { ChangeEvent, DragEvent, KeyboardEvent, MouseEvent } from 'react';
 import Cancel from '@mui/icons-material/Cancel';
 import ChevronRight from '@mui/icons-material/ChevronRight';
 import FormatListBulleted from '@mui/icons-material/FormatListBulleted';
@@ -13,6 +13,7 @@ import type { Theme } from '@mui/material/styles';
 import { configure } from 'col-browser/config';
 import { Tree } from 'col-browser/tree';
 import 'col-browser/style.css';
+import { referenceTaxonDragType } from './TaxonomyEditorApi';
 
 interface TaxonomyExplorerProps {
   apiUrl: string;
@@ -21,6 +22,7 @@ interface TaxonomyExplorerProps {
     revision: number;
     navigationVersion: number;
     onSelectionChange: (tid: number | null) => void;
+    onReferenceDrop?: (targetTid: number, source: string) => void;
   };
 }
 
@@ -224,7 +226,7 @@ function TaxonSearch({ colApiUrl, datasetKey, focusedName, query, onQueryChange,
 
 export default function TaxonomyExplorer({ apiUrl, colApiUrl, editorTree }: TaxonomyExplorerProps) {
   const isEditor = editorTree !== undefined;
-  const { revision, navigationVersion, onSelectionChange } = editorTree ?? {};
+  const { revision, navigationVersion, onSelectionChange, onReferenceDrop } = editorTree ?? {};
   const treeApiUrl = colApiUrl ?? new URL('col-api.php/', new URL(apiUrl, window.location.href)).href;
   const [recordsOnly, setRecordsOnly] = useState(() => !isEditor && recordsOnlyFromLocation());
   const [acceptedOnly, setAcceptedOnly] = useState(() => !isEditor && acceptedOnlyFromLocation());
@@ -607,6 +609,26 @@ export default function TaxonomyExplorer({ apiUrl, colApiUrl, editorTree }: Taxo
     if (row && event.target.contains(row)) openTreeRow(row);
   }, [openTreeRow]);
 
+  function referenceTarget(event: DragEvent<HTMLElement>) {
+    if (!onReferenceDrop || !event.dataTransfer.types.includes(referenceTaxonDragType)
+      || !(event.target instanceof Element)) return null;
+    const row = event.target.closest('[role="treeitem"]');
+    return row ? treeRowTid(row) : null;
+  }
+
+  function allowReferenceDrop(event: DragEvent<HTMLElement>) {
+    if (!referenceTarget(event)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }
+
+  function dropReference(event: DragEvent<HTMLElement>) {
+    const tid = referenceTarget(event);
+    if (!tid) return;
+    event.preventDefault();
+    onReferenceDrop?.(Number(tid), event.dataTransfer.getData(referenceTaxonDragType));
+  }
+
   function followTaxonLink(event: MouseEvent<HTMLAnchorElement>, tid: string) {
     if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
@@ -652,6 +674,8 @@ export default function TaxonomyExplorer({ apiUrl, colApiUrl, editorTree }: Taxo
         aria-label="Taxonomy tree"
         onClickCapture={selectTreeRow}
         onKeyDownCapture={selectTreeRowFromKeyboard}
+        onDragOver={onReferenceDrop ? allowReferenceDrop : undefined}
+        onDrop={onReferenceDrop ? dropReference : undefined}
         sx={{
           ...branchAnimation,
           minWidth: 0,

@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { DragEvent, ReactNode } from 'react';
 import Cancel from '@mui/icons-material/Cancel';
 import { Autocomplete, Box, TextField } from '@mui/material';
 import { alpha } from '@mui/material/styles';
@@ -24,7 +24,9 @@ interface TreeProps {
   search: (query: string, offset: number, limit: number, signal?: AbortSignal) => Promise<Page<EditorNode>>;
   selected: NodeId | undefined;
   selectedName?: string;
+  requestedSearch?: string;
   onSelect: (node: EditorNode) => void;
+  onDragNode?: (event: DragEvent<HTMLButtonElement>, node: EditorNode) => void;
 }
 
 interface BranchPage extends Page<EditorNode> {
@@ -92,7 +94,9 @@ export default function TaxonomyEditorTree({
   search,
   selected,
   selectedName,
+  requestedSearch,
   onSelect,
+  onDragNode,
 }: TreeProps) {
   const [branches, setBranches] = useState<Record<string, Branch>>({});
   const branchCache = useRef<Record<string, Branch>>({});
@@ -183,6 +187,10 @@ export default function TaxonomyEditorTree({
   useEffect(() => {
     setQuery(null);
   }, [selected]);
+
+  useEffect(() => {
+    if (requestedSearch !== undefined) setQuery(requestedSearch);
+  }, [requestedSearch]);
 
   useEffect(() => {
     if (selected === undefined) {
@@ -302,9 +310,12 @@ export default function TaxonomyEditorTree({
                     className={sourceStyles.nameButton}
                     data-taxon-id={node.id}
                     aria-pressed={selected === node.id}
+                    draggable={onDragNode ? true : undefined}
+                    onDragStart={onDragNode ? (event) => onDragNode(event, node) : undefined}
                     onClick={() => selectNode(node)}
                   >
                     <TaxonName node={node} italicize scientificNameClass={sourceStyles.scientificName} rankSeparator=":" />
+                    {!!node.pendingCount && <span className={styles.muted}> · {node.pendingCount.toLocaleString()} unmapped</span>}
                   </button>
                 </div>
                 {open.has(node.id) && (

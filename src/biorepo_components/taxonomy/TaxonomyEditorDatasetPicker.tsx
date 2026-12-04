@@ -8,6 +8,7 @@ import type { Page, SourceDataset } from './TaxonomyEditorApi';
 interface DatasetPickerProps {
   apiUrl: string;
   dataset?: SourceDataset;
+  suggestions?: SourceDataset[];
   disablePortal?: boolean;
   onSelect: (dataset: SourceDataset) => void;
   onClear: () => void;
@@ -26,7 +27,7 @@ function datasetLabel({ label, datasetKey, version }: SourceDataset) {
 }
 
 export default function TaxonomyEditorDatasetPicker({
-  apiUrl, dataset, disablePortal, onSelect, onClear,
+  apiUrl, dataset, suggestions, disablePortal, onSelect, onClear,
 }: DatasetPickerProps) {
   const [query, setQuery] = useState<string | null>(null);
   const [result, setResult] = useState<DatasetSearchResult>();
@@ -64,7 +65,7 @@ export default function TaxonomyEditorDatasetPicker({
       disablePortal={disablePortal}
       openOnFocus
       autoHighlight
-      options={searchResult?.items ?? []}
+      options={term ? searchResult?.items ?? [] : suggestions ?? []}
       value={dataset ?? null}
       inputValue={query ?? (dataset ? datasetLabel(dataset) : '')}
       loading={!!term && !searchResult}
@@ -76,6 +77,15 @@ export default function TaxonomyEditorDatasetPicker({
       )}
       filterOptions={(options) => options}
       getOptionLabel={datasetLabel}
+      renderOption={(props, option) => {
+        const { key, ...itemProps } = props;
+        return (
+          <li key={key} {...itemProps}>
+            {datasetLabel(option)}
+            {option.nodeCount !== undefined && ` · ${option.nodeCount.toLocaleString()} nodes`}
+          </li>
+        );
+      }}
       getOptionKey={({ datasetKey }) => datasetKey}
       isOptionEqualToValue={(option, value) => option.datasetKey === value.datasetKey}
       clearIcon={<Cancel sx={{ fontSize: 14 }} />}

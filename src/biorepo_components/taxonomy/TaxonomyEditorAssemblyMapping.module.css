@@ -1,0 +1,46 @@
+.pending, .referenceOptions {
+  border-block-start: 1px solid var(--tax-border);
+  display: grid;
+  gap: 7px;
+  margin-block-start: 8px;
+  padding-block: 7px;
+}
+
+.pending p, .referenceOptions p { margin: 0; }
+.rootTarget {
+  border: 1px dashed var(--tax-border);
+  border-radius: 4px;
+  color: var(--tax-muted);
+  font-size: 13px;
+  margin-block-start: 7px;
+  padding: 6px 8px;
+}
+.referenceOptions { font-size: 13px; }
+.filter, .rules label { align-items: start; display: flex; gap: 6px; }
+.filter input, .rules input {
+  accent-color: var(--tax-primary);
+  flex: 0 0 auto;
+  min-height: 0 !important;
+  padding: 0 !important;
+}
+
+.queue, .examples { margin: 0; padding-inline-start: 17px; }
+.queue {
+  list-style: none;
+  max-height: 13rem;
+  overflow: auto;
+  padding: 0;
+}
+.queue li { list-style: none; }
+.queue button { width: 100%; }
+.origin { color: var(--tax-muted); display: block; font-size: 12px; }
+
+.rules {
+  border: 1px solid var(--tax-border);
+  border-radius: 4px;
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding: 9px;
+}
+.rules legend { font-weight: 600; }

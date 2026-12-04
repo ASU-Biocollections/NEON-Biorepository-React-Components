@@ -5,6 +5,7 @@ export interface EditorNode {
   rank?: string | null;
   status?: string | null;
   hasChildren?: boolean;
+  pendingCount?: number;
 }
 
 export interface BiorepoTaxon extends EditorNode {
@@ -16,6 +17,7 @@ export interface BiorepoTaxon extends EditorNode {
   acceptedTid?: number | null;
   acceptedLinks?: { tid: number; name: string; status?: string; primary: boolean }[];
   source?: string | null;
+  sourceUrl?: string | null;
   sourceId?: string | null;
   editorialOverride?: boolean;
 }
@@ -24,6 +26,8 @@ export interface SourceDataset {
   datasetKey: string;
   label: string;
   version?: string | null;
+  nodeCount?: number;
+  default?: boolean;
 }
 
 export interface Sector extends SourceDataset {
@@ -44,6 +48,7 @@ type NeonNameSnapshot = { name?: unknown; verbatimName?: unknown };
 
 export const NEON_ALL_GROUPS = 'ALL';
 export const NEON_SELECTED_GROUPS = 'SELECTED';
+export const referenceTaxonDragType = 'application/x-neon-reference-taxon';
 
 export function isNeonGroupBatch(group?: string | null) {
   return group === NEON_ALL_GROUPS || group === NEON_SELECTED_GROUPS;

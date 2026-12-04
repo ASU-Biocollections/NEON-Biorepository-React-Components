@@ -14,7 +14,7 @@ import styles from './TaxonomyEditor.module.css';
 export interface TaxonomyRun {
   id: number;
   runId: number;
-  kind: 'refresh' | 'neon' | 'map' | 'edit' | 'remap' | 'source';
+  kind: 'refresh' | 'neon' | 'map' | 'edit' | 'remap' | 'source' | 'assembly-sector';
   status: 'pending' | 'running' | 'complete' | 'cancelled' | 'stale' | 'failed';
   rootTid?: number | null;
   datasetKey?: string | null;
@@ -98,6 +98,7 @@ export function runLabel(run: TaxonomyRun) {
     return `NEON import${group ? ` · ${group}` : ''}`;
   }
   if (run.kind === 'map') return 'Unmatched-name mapping';
+  if (run.kind === 'assembly-sector') return 'Assembly sector mapping';
   if (run.kind === 'edit') return 'Manual taxon edit';
   if (run.kind === 'remap') return 'Specimen remap';
   if (run.kind === 'source') {
