@@ -155,13 +155,14 @@ export function ReferenceCoverage({
 
 export interface PendingAssemblyName {
   id: number | string;
-  kind?: 'neon' | 'occurrence' | 'sample';
+  kind?: 'neon' | 'occurrence' | 'determination' | 'sample';
   name: string;
   author?: string | null;
   group?: string | null;
   code?: string | null;
   taxonCode?: string | null;
   occurrenceCount?: number;
+  determinationCount?: number;
   tid?: number | null;
   outcome?: string;
   reason?: string | null;
@@ -235,9 +236,15 @@ export function AssemblyPendingNames({
           <ul className={mappingStyles.queue}>
             {page.items.map((name) => {
               const key = name.code ?? name.taxonCode;
-              const origin = name.occurrenceCount ? `${name.occurrenceCount.toLocaleString()} records`
-                : name.group && key ? `${name.group.replaceAll('_', ' ')} · ${key}`
-                  : name.kind === 'sample' ? 'Sample' : undefined;
+              const origins = [];
+              if (name.group && key) origins.push(`${name.group.replaceAll('_', ' ')} · ${key}`);
+              if (name.occurrenceCount) {
+                origins.push(`${name.occurrenceCount.toLocaleString()} ${name.occurrenceCount === 1 ? 'occurrence' : 'occurrences'}`);
+              }
+              if (name.determinationCount) {
+                origins.push(`${name.determinationCount.toLocaleString()} ${name.determinationCount === 1 ? 'determination' : 'determinations'}`);
+              }
+              if (name.kind === 'sample') origins.push('Sample');
               return (
                 <li key={name.id}>
                   <button
@@ -248,7 +255,7 @@ export function AssemblyPendingNames({
                   >
                     {name.name}
                     {name.author && <span className={styles.author}> {name.author}</span>}
-                    {origin && <span className={mappingStyles.origin}>{origin}</span>}
+                    {origins.length > 0 && <span className={mappingStyles.origin}>{origins.join(' · ')}</span>}
                     {name.reason && <span className={mappingStyles.origin}>{name.reason}</span>}
                   </button>
                 </li>
