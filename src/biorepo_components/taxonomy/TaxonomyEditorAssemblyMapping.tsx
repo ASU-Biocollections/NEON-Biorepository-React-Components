@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { EditorDialog } from './TaxonomyEditorDialogs';
 import { messageFor, read, write } from './TaxonomyEditorApi';
 import type { EditorNode, Page, SourceDataset } from './TaxonomyEditorApi';
@@ -258,7 +258,21 @@ export interface PendingAssemblyName {
   scanCandidateId?: number;
 }
 
-const pendingPageSize = 20;
+const pendingPageSize = 50;
+const pendingLoadDistance = 120;
+
+interface PendingNameRequest {
+  key: string;
+  offset: number;
+  attempt: number;
+}
+
+interface PendingNameResult extends PendingNameRequest {
+  items: PendingAssemblyName[];
+  total?: number;
+  nextOffset: number;
+  error?: string;
+}
 
 export function AssemblyPendingNames({
   apiUrl, revision, scanRunId, selected, onSelect,
@@ -270,57 +284,115 @@ export function AssemblyPendingNames({
   onSelect: (name: PendingAssemblyName) => void;
 }) {
   const [query, setQuery] = useState('');
-  const [offset, setOffset] = useState(0);
-  const [retry, setRetry] = useState(0);
-  const key = JSON.stringify([apiUrl, revision, scanRunId, query, offset, retry]);
-  const [result, setResult] = useState<{ key: string; page?: Page<PendingAssemblyName>; error?: string }>();
+  const term = query.trim();
+  const key = JSON.stringify([apiUrl, revision, scanRunId, term]);
+  const [request, setRequest] = useState<PendingNameRequest>();
+  const { offset, attempt } = request?.key === key ? request : { offset: 0, attempt: 0 };
+  const [result, setResult] = useState<PendingNameResult>();
   const current = result?.key === key ? result : undefined;
+  const loading = !current || current.offset !== offset || current.attempt !== attempt;
+  const viewport = useRef<HTMLDivElement>(null);
+  const scrollTarget = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    setRequest(undefined);
+    setResult(undefined);
+    if (viewport.current) viewport.current.scrollTop = 0;
+  }, [key]);
 
   useEffect(() => {
     const controller = new AbortController();
     const timer = window.setTimeout(() => {
       read<Page<PendingAssemblyName>>(apiUrl, 'assembly-pending', {
-        q: query.trim(), offset, limit: pendingPageSize, runId: scanRunId,
+        q: term, offset, limit: pendingPageSize, runId: scanRunId,
       }, { signal: controller.signal }).then((page) => {
-        if (!controller.signal.aborted) setResult({ key, page });
+        if (controller.signal.aborted) return;
+        setResult((previous) => {
+          const items = new Map((offset > 0 && previous?.key === key ? previous.items : [])
+            .map((item) => [item.id, item]));
+          page.items.forEach((item) => items.set(item.id, item));
+          return {
+            key, offset, attempt, items: [...items.values()], total: page.total,
+            nextOffset: page.items.length ? offset + page.items.length : page.total,
+          };
+        });
       }).catch((error) => {
-        if (!controller.signal.aborted) setResult({ key, error: messageFor(error) });
+        if (controller.signal.aborted) return;
+        setResult((previous) => {
+          const existing = previous?.key === key ? previous : undefined;
+          return {
+            key, offset, attempt, items: existing?.items ?? [], total: existing?.total,
+            nextOffset: offset, error: messageFor(error),
+          };
+        });
       });
-    }, query ? 250 : 0);
+    }, term && offset === 0 && attempt === 0 ? 250 : 0);
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [apiUrl, key, offset, query, scanRunId]);
+  }, [apiUrl, key, offset, scanRunId, term, attempt]);
 
-  const page = current?.page;
+  const nextOffset = current && !loading && !current.error && current.total !== undefined
+    && current.nextOffset < current.total ? current.nextOffset : undefined;
+  const loadNext = useCallback(() => {
+    if (nextOffset === undefined) return;
+    setRequest((pending) => (pending?.key === key && pending.offset >= nextOffset
+      ? pending : { key, offset: nextOffset, attempt: 0 }));
+  }, [key, nextOffset]);
+
+  const loadNearBottom = useCallback((panel: HTMLDivElement) => {
+    if (panel.clientHeight > 0 && panel.scrollHeight - panel.scrollTop - panel.clientHeight <= pendingLoadDistance) loadNext();
+  }, [loadNext]);
+
+  useEffect(() => {
+    const panel = viewport.current;
+    const target = scrollTarget.current;
+    if (nextOffset === undefined || !panel || !target) return undefined;
+    if (typeof IntersectionObserver === 'undefined') {
+      loadNearBottom(panel);
+      return undefined;
+    }
+    let active = true;
+    const observer = new IntersectionObserver((entries) => {
+      if (active && entries.some((entry) => entry.isIntersecting)) loadNext();
+    }, { root: panel, rootMargin: `0px 0px ${pendingLoadDistance}px` });
+    observer.observe(target);
+    return () => {
+      active = false;
+      observer.disconnect();
+    };
+  }, [nextOffset, loadNext, loadNearBottom]);
+
+  const items = current?.items ?? [];
 
   return (
     <section className={mappingStyles.pending} aria-label="Unmapped names">
       <div className={styles.sectionHeading}>
-        <h3 className={styles.panelTitle}>Unmapped names{page ? ` (${page.total.toLocaleString()})` : ''}</h3>
+        <h3 className={styles.panelTitle}>
+          Unmapped names{current?.total === undefined ? '' : ` (${current.total.toLocaleString()})`}
+        </h3>
       </div>
       <input
         type="search"
         value={query}
         placeholder="Find an unmapped name"
         aria-label="Find an unmapped name"
-        onChange={(event) => {
-          setQuery(event.target.value);
-          setOffset(0);
-        }}
+        onChange={(event) => setQuery(event.target.value)}
       />
-      {!current && <p className={styles.muted} role="status">Loading unmapped names…</p>}
-      {current?.error && (
-        <div className={styles.actions}>
-          <p className={styles.error} role="alert">{current.error}</p>
-          <button type="button" className={styles.button} onClick={() => setRetry((value) => value + 1)}>Retry</button>
-        </div>
-      )}
-      {page && (page.items.length > 0 ? (
-        <>
+      <div
+        ref={viewport}
+        className={mappingStyles.queueViewport}
+        role="region"
+        aria-label="Unmapped name results"
+        tabIndex={items.length ? 0 : undefined}
+        onScroll={(event) => {
+          if (typeof IntersectionObserver === 'undefined') loadNearBottom(event.currentTarget);
+        }}
+      >
+        {items.length > 0 && (
           <ul className={mappingStyles.queue}>
-            {page.items.map((name) => {
+            {items.map((name) => {
               const key = name.code ?? name.taxonCode;
               const origins = [];
               if (name.group && key) origins.push(`${name.group.replaceAll('_', ' ')} · ${key}`);
@@ -348,16 +420,21 @@ export function AssemblyPendingNames({
               );
             })}
           </ul>
-          {page.total > pendingPageSize && (
-            <div className={styles.actions}>
-              <button type="button" className={styles.button} disabled={offset === 0}
-                onClick={() => setOffset(Math.max(0, offset - pendingPageSize))}>Previous</button>
-              <button type="button" className={styles.button} disabled={offset + pendingPageSize >= page.total}
-                onClick={() => setOffset(offset + pendingPageSize)}>Next</button>
-            </div>
-          )}
-        </>
-      ) : <p className={styles.muted}>{query ? 'No names match the search.' : 'No names are waiting to be mapped.'}</p>)}
+        )}
+        {loading && <p className={styles.muted} role="status">{items.length ? 'Loading more names…' : 'Loading unmapped names…'}</p>}
+        {!loading && current?.error && (
+          <div className={styles.actions}>
+            <p className={styles.error} role="alert">{current.error}</p>
+            <button type="button" className={styles.button} onClick={() => setRequest({ key, offset, attempt: attempt + 1 })}>
+              Retry
+            </button>
+          </div>
+        )}
+        {!loading && !current?.error && !items.length && (
+          <p className={styles.muted}>{term ? 'No names match the search.' : 'No names are waiting to be mapped.'}</p>
+        )}
+        {nextOffset !== undefined && <div className={mappingStyles.queueSentinel} ref={scrollTarget} aria-hidden="true" />}
+      </div>
     </section>
   );
 }

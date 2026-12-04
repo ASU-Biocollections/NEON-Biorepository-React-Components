@@ -1,9 +1,10 @@
 'use client';
 
 import React, {
-  useCallback, useEffect, useMemo, useRef, useState,
+  useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState,
 } from 'react';
 import type { DragEvent } from 'react';
+import { createPortal } from 'react-dom';
 import Close from '@mui/icons-material/Close';
 import IconButton from '@mui/material/IconButton';
 import {
@@ -118,6 +119,9 @@ function EditorMessage({ message, role, onDismiss }: {
 
 export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorProps) {
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const [sidebarTarget] = useState(() => typeof document === 'undefined' ? null
+    : document.getElementById('neon-taxonomy-unmapped-sidebar'));
   const [tab, setTab] = useState<Tab>('Assembly');
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [selected, setSelected] = useState<BiorepoTaxon>();
@@ -160,6 +164,29 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const referenceCoverage = useReferenceCoverage(apiUrl, csrfToken, inAssembly ? datasetKey : undefined, queueRevision);
   const scanRunId = referenceCoverage.data?.runId;
   const filteredRunId = inAssembly && onlyUnmapped ? scanRunId : undefined;
+
+  useLayoutEffect(() => {
+    const sidebar = sidebarTarget?.closest<HTMLElement>('[data-taxonomy-sidebar]');
+    const toolbarElement = toolbar.current;
+    if (!sidebar || !toolbarElement) return undefined;
+
+    // The portal owns the sidebar and breadcrumbs. Share the toolbar divider's position with its heading.
+    const alignDivider = () => {
+      const offset = toolbarElement.getBoundingClientRect().bottom - sidebar.getBoundingClientRect().top;
+      sidebar.style.setProperty('--taxonomy-toolbar-offset', `${Math.max(0, offset)}px`);
+    };
+    alignDivider();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(alignDivider);
+    observer?.observe(toolbarElement);
+    const content = toolbarElement.closest('[data-selenium="neon-page.content"]');
+    if (content) observer?.observe(content);
+    window.addEventListener('resize', alignDivider);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', alignDivider);
+      sidebar.style.removeProperty('--taxonomy-toolbar-offset');
+    };
+  }, [sidebarTarget]);
 
   useEffect(() => {
     let active = true;
@@ -655,9 +682,19 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     />
   );
 
+  const pendingNames = inAssembly ? (
+    <AssemblyPendingNames
+      apiUrl={apiUrl}
+      revision={revision}
+      scanRunId={scanRunId}
+      selected={pendingName}
+      onSelect={choosePendingName}
+    />
+  ) : null;
+
   return (
     <div className={styles.editor}>
-      <div className={styles.toolbar}>
+      <div ref={toolbar} className={`${styles.toolbar}${sidebarTarget ? ` ${styles.toolbarWithSidebar}` : ''}`}>
         <div
           ref={setToolbarTarget}
           className={styles.toolbarActions}
@@ -762,7 +799,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
 
       {inAssembly && (
         <>
-          <div className={styles.assemblyWorkspace}>
+          {sidebarTarget && createPortal(<div className={styles.editor}>{pendingNames}</div>, sidebarTarget)}
+          <div className={`${styles.assemblyWorkspace}${sidebarTarget ? ` ${styles.workspaceWithSidebar}` : ''}`}>
             <section className={styles.assemblyPane} aria-label="Biorepository assembly">
               <div className={styles.sectionHeading}>
                 <h2 className={styles.panelTitle}>Biorepository assembly</h2>
@@ -792,13 +830,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   Drop a reference branch here to map it at the Assembly root.
                 </div>
               )}
-              <AssemblyPendingNames
-                apiUrl={apiUrl}
-                revision={revision}
-                scanRunId={scanRunId}
-                selected={pendingName}
-                onSelect={choosePendingName}
-              />
+              {!sidebarTarget && pendingNames}
             </section>
             <section className={`${styles.assemblyPane} ${styles.assemblySource}`} aria-label="Source taxonomy">
               <div className={styles.sectionHeading}>

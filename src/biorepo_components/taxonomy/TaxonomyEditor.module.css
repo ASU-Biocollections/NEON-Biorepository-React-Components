@@ -270,6 +270,16 @@
   opacity: 0.57;
 }
 
+@media (min-width: 960px) {
+  .toolbarWithSidebar {
+    --taxonomy-gutter: clamp(12px, 1.25vw, 24px);
+    margin-block-end: 0;
+    margin-inline: calc(-1 * var(--taxonomy-gutter));
+    padding-inline: var(--taxonomy-gutter);
+  }
+  .workspaceWithSidebar > .assemblyPane { padding-block-start: 6px; }
+}
+
 @media (max-width: 760px) {
   .toolbar, .assemblyWorkspace { grid-template-columns: minmax(0, 1fr); }
   .assemblySource {

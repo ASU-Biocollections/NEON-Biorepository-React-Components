@@ -5,6 +5,7 @@ import React, {
 } from 'react';
 
 import GlobalStyles from '@mui/material/GlobalStyles';
+import Typography from '@mui/material/Typography';
 
 import NeonPage from '../lib_components/components/NeonPage/NeonPage';
 import StyleSeeds from './StyleSeeds';
@@ -19,8 +20,9 @@ export default function BiorepoPage() {
   const isCollectionProfile = isReadableSampleType || window.location.pathname.endsWith('/collections/misc/neoncollprofiles.php');
   const isRecordSearch = window.location.pathname.endsWith('/neon/search/index.php');
   const isRecordResults = window.location.pathname.endsWith('/collections/list.php');
+  const isTaxonomyEditor = document.body.hasAttribute('data-neon-taxonomy-editor');
   const hasSearchSidebar = isRecordSearch || isRecordResults;
-  const hasCustomSidebar = isSampleCatalog || isCollectionProfile || hasSearchSidebar;
+  const hasCustomSidebar = isSampleCatalog || isCollectionProfile || hasSearchSidebar || isTaxonomyEditor;
   const [config, setConfig] = useState(null);
   const [layoutReady, setLayoutReady] = useState(false);
 
@@ -107,10 +109,11 @@ export default function BiorepoPage() {
       }
     };
 
-    // Reveal only after both requests settle, including their error paths.
-    Promise.allSettled([fetchBreadcrumbs(), fetchSidebarLinks()])
+    const layoutRequests = [fetchBreadcrumbs()];
+    if (!isTaxonomyEditor) layoutRequests.push(fetchSidebarLinks());
+    Promise.allSettled(layoutRequests)
       .then(() => setLayoutReady(true));
-  }, [config, isReadableSampleType]);
+  }, [config, isReadableSampleType, isTaxonomyEditor]);
   
   useLayoutEffect(() => {
     if (!layoutReady) return;
@@ -126,20 +129,31 @@ export default function BiorepoPage() {
     }
   }, [layoutReady]);
   const sidebarContact = <BiorepoSidebarContact divider />;
+  const taxonomySidebar = (
+    <aside data-taxonomy-sidebar aria-label="Samples & Specimens">
+      <header className="taxonomy-sidebar-heading">
+        <Typography variant="h5" component="h2" sx={{ fontWeight: 700 }}>
+          Samples &amp; Specimens
+        </Typography>
+      </header>
+      <div id="neon-taxonomy-unmapped-sidebar" />
+    </aside>
+  );
 
   return (
     <NeonPage
       breadcrumbs={breadcrumbs}
       breadcrumbHomeHref="https://www.neonscience.org/"
+      title={isTaxonomyEditor ? 'Taxonomy Editor' : undefined}
       sidebarLinks={hasCustomSidebar ? [] : sidebarLinks}
-      sidebarFooter={isCollectionProfile ? null : sidebarContact}
-      sidebarContent={hasSearchSidebar ? <BiorepoSearchSidebar /> : isSampleCatalog ? <div id="biorepo-catalog-filters" /> : isCollectionProfile ? <div id="biorepo-profile-navigation" /> : null}
+      sidebarFooter={isCollectionProfile || isTaxonomyEditor ? null : sidebarContact}
+      sidebarContent={isTaxonomyEditor ? taxonomySidebar : hasSearchSidebar ? <BiorepoSearchSidebar /> : isSampleCatalog ? <div id="biorepo-catalog-filters" /> : isCollectionProfile ? <div id="biorepo-profile-navigation" /> : null}
       sidebarContentResponsive={isSampleCatalog || hasSearchSidebar}
       sidebarContentKeepMounted={hasSearchSidebar}
       sidebarDisableMaxHeight={isCollectionProfile}
       sidebarWidth={isSampleCatalog || hasSearchSidebar ? 340 : 300}
       sidebarTitle={isSampleCatalog ? 'Filter' : isRecordResults ? 'Search Results' : isRecordSearch ? 'Search' : isCollectionProfile ? '' : sidebarTitle}
-      sidebarContainerClassName={hasSearchSidebar ? 'search-sidebar' : isSampleCatalog ? 'catalog-sidebar' : isCollectionProfile ? 'profile-sidebar' : undefined}
+      sidebarContainerClassName={isTaxonomyEditor ? 'taxonomy-editor-sidebar' : hasSearchSidebar ? 'search-sidebar' : isSampleCatalog ? 'catalog-sidebar' : isCollectionProfile ? 'profile-sidebar' : undefined}
     >
       <GlobalStyles styles={(theme) => ({
         '.search-sidebar .MuiTypography-h5': {
@@ -157,6 +171,34 @@ export default function BiorepoPage() {
         '.search-sidebar .MuiCollapse-wrapperInner': { paddingTop: '16px' },
         '.search-sidebar .MuiCollapse-wrapperInner > .MuiDivider-root': { display: 'none' },
       })} />
+      {isTaxonomyEditor && (
+        <GlobalStyles styles={(theme) => ({
+          '#biorepo-page .taxonomy-editor-sidebar': {
+            padding: 0,
+            minWidth: 0,
+            [theme.breakpoints.down('md')]: {
+              position: 'static',
+              maxHeight: 'none',
+              overflow: 'visible',
+              boxShadow: 'none',
+            },
+          },
+          '.taxonomy-sidebar-heading': {
+            boxSizing: 'border-box',
+            minBlockSize: 'var(--taxonomy-toolbar-offset, 0px)',
+            padding: theme.spacing(5, 4, 1),
+            borderBlockEnd: '1px solid #d6e0e7',
+            [theme.breakpoints.down('md')]: {
+              minBlockSize: 0,
+              padding: theme.spacing(2, 2, 1),
+            },
+          },
+          '#neon-taxonomy-unmapped-sidebar': {
+            paddingInline: theme.spacing(4),
+            [theme.breakpoints.down('md')]: { paddingInline: theme.spacing(2) },
+          },
+        })} />
+      )}
       {(isSampleCatalog || isCollectionProfile) && (
         <GlobalStyles styles={(theme) => ({
           '.catalog-sidebar > div > .MuiDivider-root': { display: 'none' },

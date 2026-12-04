@@ -1,9 +1,12 @@
 .pending, .referenceOptions {
-  border-block-start: 1px solid var(--tax-border);
   display: grid;
   gap: 7px;
-  margin-block-start: 8px;
+  min-inline-size: 0;
   padding-block: 7px;
+}
+.referenceOptions {
+  border-block-start: 1px solid var(--tax-border);
+  margin-block-start: 8px;
 }
 
 .pending p, .referenceOptions p { margin: 0; }
@@ -45,14 +48,22 @@
 }
 
 .queue, .examples { margin: 0; padding-inline-start: 17px; }
+.queueViewport {
+  max-block-size: 42rem;
+  max-block-size: clamp(12rem, 60dvh, 42rem);
+  overflow: auto;
+}
+@media (max-width: 680px) {
+  .queueViewport { max-block-size: min(42dvh, 22rem); }
+}
+.queueViewport:focus-visible { outline: 2px solid var(--tax-primary); outline-offset: -2px; }
 .queue {
   list-style: none;
-  max-height: 13rem;
-  overflow: auto;
   padding: 0;
 }
 .queue li { list-style: none; }
-.queue button { width: 100%; }
+.queue button { overflow-wrap: anywhere; width: 100%; }
+.queueSentinel { block-size: 1px; }
 .origin { color: var(--tax-muted); display: block; font-size: 12px; }
 
 .rules {
