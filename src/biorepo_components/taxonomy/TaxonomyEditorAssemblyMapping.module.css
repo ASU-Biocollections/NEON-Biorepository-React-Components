@@ -4,6 +4,22 @@
   min-inline-size: 0;
   padding-block: 7px;
 }
+.pending {
+  gap: var(--tax-control-gap);
+  padding-block-start: var(--tax-workspace-inset);
+}
+.pending > input[type='search'] {
+  block-size: var(--tax-control-height);
+  border-radius: 6px;
+  font-size: 14px;
+  min-height: var(--tax-control-height);
+  padding-block: 0;
+}
+@media (min-width: 960px) {
+  :global(#neon-taxonomy-unmapped-sidebar) .pending {
+    padding-block-start: var(--taxonomy-queue-inset, var(--tax-workspace-inset));
+  }
+}
 .referenceOptions {
   border-block-start: 1px solid var(--tax-border);
   margin-block-start: 8px;

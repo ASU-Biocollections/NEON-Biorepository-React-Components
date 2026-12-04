@@ -120,6 +120,7 @@ function EditorMessage({ message, role, onDismiss }: {
 export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorProps) {
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
+  const workspace = useRef<HTMLDivElement>(null);
   const [sidebarTarget] = useState(() => typeof document === 'undefined' ? null
     : document.getElementById('neon-taxonomy-unmapped-sidebar'));
   const [tab, setTab] = useState<Tab>('Assembly');
@@ -154,6 +155,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const inAssembly = tab === 'Assembly';
+  const updateInProgress = !!running;
   const { datasetKey, sourceNodeId: sourceRootId } = reference;
   const knownDataset = datasetKey ? referenceDatasets[datasetKey]
     ?? referenceSources?.find((dataset) => dataset.datasetKey === datasetKey)
@@ -170,10 +172,15 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     const toolbarElement = toolbar.current;
     if (!sidebar || !toolbarElement) return undefined;
 
-    // The portal owns the sidebar and breadcrumbs. Share the toolbar divider's position with its heading.
+    // The sidebar belongs to the portal shell. Keep its line and controls aligned with the editor panes.
     const alignDivider = () => {
-      const offset = toolbarElement.getBoundingClientRect().bottom - sidebar.getBoundingClientRect().top;
+      const toolbarBottom = toolbarElement.getBoundingClientRect().bottom;
+      const offset = toolbarBottom - sidebar.getBoundingClientRect().top;
       sidebar.style.setProperty('--taxonomy-toolbar-offset', `${Math.max(0, offset)}px`);
+      if (workspace.current) {
+        const inset = workspace.current.getBoundingClientRect().top - toolbarBottom;
+        sidebar.style.setProperty('--taxonomy-queue-inset', `${Math.max(0, inset)}px`);
+      }
     };
     alignDivider();
     const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(alignDivider);
@@ -185,8 +192,9 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       observer?.disconnect();
       window.removeEventListener('resize', alignDivider);
       sidebar.style.removeProperty('--taxonomy-toolbar-offset');
+      sidebar.style.removeProperty('--taxonomy-queue-inset');
     };
-  }, [sidebarTarget]);
+  }, [sidebarTarget, inAssembly, error, notice, updateInProgress]);
 
   useEffect(() => {
     let active = true;
@@ -800,7 +808,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       {inAssembly && (
         <>
           {sidebarTarget && createPortal(<div className={styles.editor}>{pendingNames}</div>, sidebarTarget)}
-          <div className={`${styles.assemblyWorkspace}${sidebarTarget ? ` ${styles.workspaceWithSidebar}` : ''}`}>
+          <div ref={workspace} className={`${styles.assemblyWorkspace}${sidebarTarget ? ` ${styles.workspaceWithSidebar}` : ''}`}>
             <section className={styles.assemblyPane} aria-label="Biorepository assembly">
               <div className={styles.sectionHeading}>
                 <h2 className={styles.panelTitle}>Biorepository assembly</h2>

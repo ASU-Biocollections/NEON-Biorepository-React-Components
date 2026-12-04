@@ -5,6 +5,9 @@
   --tax-border: #d6e0e7;
   --tax-low: #f4f8fb;
   --tax-paper: #fff;
+  --tax-workspace-inset: 8px;
+  --tax-control-gap: 4px;
+  --tax-control-height: 32px;
   color: var(--tax-text);
   font-size: 15px;
   line-height: 1.45;
@@ -83,19 +86,34 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .assemblyPane { min-width: 0; }
+.assemblyPane > .sectionHeading { margin-block-end: var(--tax-control-gap); }
 .editor .assemblyPane :global(.MuiOutlinedInput-root.MuiInputBase-sizeSmall) {
+  block-size: var(--tax-control-height);
   border-radius: 6px;
   font-size: 14px;
-  min-height: 30px;
+  min-height: var(--tax-control-height);
   padding-block: 0;
 }
 .editor .assemblyPane :global(.MuiAutocomplete-inputRoot .MuiAutocomplete-input) { padding-block: 4px; }
 .assemblySource {
   align-content: start;
-  border-inline-start: 1px solid var(--tax-border);
   display: grid;
-  gap: 2px;
   padding-inline-start: 7px;
+  position: relative;
+}
+.assemblySource::before {
+  border-inline-start: 1px solid var(--tax-border);
+  content: '';
+  inset-block: 0 var(--tax-workspace-inset);
+  inset-inline-start: 0;
+  pointer-events: none;
+  position: absolute;
+}
+.assemblySource > .sectionHeading > .actions { flex-wrap: nowrap; min-inline-size: 0; }
+.assemblySource > .sectionHeading .panelTitle {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .sectionHeading {
   align-items: center;
@@ -271,21 +289,16 @@
 }
 
 @media (min-width: 960px) {
-  .toolbarWithSidebar {
-    --taxonomy-gutter: clamp(12px, 1.25vw, 24px);
-    margin-block-end: 0;
-    margin-inline: calc(-1 * var(--taxonomy-gutter));
-    padding-inline: var(--taxonomy-gutter);
-  }
-  .workspaceWithSidebar > .assemblyPane { padding-block-start: 6px; }
+  .toolbarWithSidebar { margin-block-end: 0; }
+  .workspaceWithSidebar { margin-block-start: var(--tax-workspace-inset); }
 }
 
 @media (max-width: 760px) {
   .toolbar, .assemblyWorkspace { grid-template-columns: minmax(0, 1fr); }
   .assemblySource {
     border-block-start: 1px solid var(--tax-border);
-    border-inline-start: 0;
     padding-block-start: 8px;
     padding-inline-start: 0;
   }
+  .assemblySource::before { content: none; }
 }
