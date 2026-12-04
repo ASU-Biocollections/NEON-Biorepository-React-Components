@@ -15,6 +15,13 @@ const sectorRules = {
 
 export type SectorMode = keyof typeof sectorRules;
 
+type CoverageWork = {
+  phase: 'preparing' | 'downloading' | 'matching' | 'resolving' | 'saving';
+  completed?: number;
+  total?: number;
+  unit?: 'bytes' | 'usages' | 'names';
+};
+
 export interface ReferenceScan {
   runId: number;
   datasetKey: string;
@@ -27,17 +34,19 @@ export interface ReferenceScan {
   found?: number;
   percentage: number;
   message?: string | null;
+  work?: CoverageWork;
 }
 
-async function prepareReferenceCoverage(apiUrl: string, csrfToken: string, datasetKey: string) {
-  let result = await write<ReferenceScan>(apiUrl, csrfToken, 'prepare-assembly-reference', { datasetKey });
-  const deadline = Date.now() + 240_000;
-  while (result.status === 'running' && Date.now() < deadline) {
-    await new Promise((resolve) => window.setTimeout(resolve, 2_000));
-    result = await read<ReferenceScan>(apiUrl, 'assembly-reference-progress', { runId: result.runId });
-  }
-  if (result.status !== 'complete') throw new Error(result.message ?? 'Could not load reference coverage.');
-  return result;
+function prepareReferenceCoverage(apiUrl: string, csrfToken: string, datasetKey: string, previousRunId?: number) {
+  const coverageRequestId = Array.from(window.crypto.getRandomValues(new Uint8Array(16)), (byte) =>
+    byte.toString(16).padStart(2, '0')).join('');
+  const prepare = () => write<ReferenceScan>(apiUrl, csrfToken, 'prepare-assembly-reference', {
+    datasetKey, coverageRequestId,
+  });
+  const response = previousRunId === undefined ? prepare()
+    : read<ReferenceScan>(apiUrl, 'assembly-reference-progress', { runId: previousRunId })
+      .then((result) => (result.status === 'complete' ? result : prepare()), prepare);
+  return { coverageRequestId, response };
 }
 
 export function useReferenceCoverage(apiUrl: string, csrfToken: string, datasetKey: string | undefined,
@@ -45,7 +54,8 @@ export function useReferenceCoverage(apiUrl: string, csrfToken: string, datasetK
   const key = JSON.stringify([apiUrl, datasetKey, queueRevision]);
   const [results, setResults] = useState<Record<string, ReferenceScan>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const requests = useRef(new Map<string, Promise<ReferenceScan>>());
+  const [progress, setProgress] = useState<{ key: string; work: CoverageWork }>();
+  const requests = useRef(new Map<string, ReturnType<typeof prepareReferenceCoverage>>());
   const data = results[key];
   const error = errors[key];
 
@@ -54,23 +64,83 @@ export function useReferenceCoverage(apiUrl: string, csrfToken: string, datasetK
     const pending = requests.current;
     const request = pending.get(key) ?? prepareReferenceCoverage(apiUrl, csrfToken, datasetKey);
     pending.set(key, request);
+    const openedAt = Date.now();
+    let runId: number | undefined;
+    let lastReportedAt: number | undefined;
+    let postFailure: { error: unknown; time: number } | undefined;
+    let pollRequest: AbortController | undefined;
+    let active = true;
+    let timer: number;
+    function stop() {
+      active = false;
+      pollRequest?.abort();
+      window.clearTimeout(timer);
+    }
     const forgetRequest = () => {
       if (pending.get(key) === request) pending.delete(key);
     };
-    let active = true;
-    void request.then((result) => {
-      if (active) {
-        setResults((current) => ({ ...current, [key]: result }));
-        forgetRequest();
-      }
-    }, (err) => {
+    function fail(err: unknown) {
+      if (!active) return;
+      stop();
       forgetRequest();
-      if (active) setErrors((current) => ({ ...current, [key]: messageFor(err) }));
+      setErrors((current) => ({ ...current, [key]: messageFor(err) }));
+    }
+    function receive(result: ReferenceScan | null) {
+      if (!result || !active) return;
+      if (result.status === 'complete') {
+        stop();
+        forgetRequest();
+        setResults((current) => ({ ...current, [key]: result }));
+      } else if (result.status === 'running') {
+        runId = result.runId;
+        lastReportedAt = Date.now();
+        if (result.work) setProgress({ key, work: result.work });
+      } else {
+        fail(new Error(result.message ?? 'Could not load reference coverage.'));
+      }
+    }
+    function schedulePoll(delay: number) {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(poll, delay);
+    }
+    async function poll() {
+      if (!active) return;
+      const fields = runId === undefined ? { coverageRequestId: request.coverageRequestId } : { runId };
+      const statusRequest = new AbortController();
+      pollRequest = statusRequest;
+      const timeout = window.setTimeout(() => statusRequest.abort(), 10_000);
+      try {
+        receive(await read<ReferenceScan | null>(apiUrl, 'assembly-reference-progress', fields, { signal: statusRequest.signal }));
+      } catch {
+        // A status request can fail independently of the coverage work.
+      } finally {
+        pollRequest = undefined;
+        window.clearTimeout(timeout);
+      }
+      if (!active) return;
+      const now = Date.now();
+      if (lastReportedAt !== undefined && now - lastReportedAt >= 45_000) {
+        fail(new Error('The coverage status stopped responding.'));
+      } else if (lastReportedAt === undefined && postFailure && now - postFailure.time >= 8_000) {
+        fail(postFailure.error);
+      } else if (lastReportedAt === undefined && now - openedAt >= 90_000) {
+        fail(postFailure?.error ?? new Error('The server did not report that coverage had started.'));
+      } else {
+        schedulePoll(2_000);
+      }
+    }
+    void request.response.then(receive, (err) => {
+      if (!active) return;
+      // A proxy can close the original request while the server is still working.
+      postFailure = { error: err, time: Date.now() };
+      if (!pollRequest) schedulePoll(0);
     });
-    return () => { active = false; };
+    schedulePoll(750);
+    return stop;
   }, [apiUrl, csrfToken, data, datasetKey, error, key]);
 
   function retry() {
+    setProgress((current) => current?.key === key ? undefined : current);
     setErrors((current) => {
       const next = { ...current };
       delete next[key];
@@ -85,35 +155,74 @@ export function useReferenceCoverage(apiUrl: string, csrfToken: string, datasetK
 
   function reload(nextQueueRevision: number) {
     if (!data || !datasetKey) return;
-    const prepare = () => prepareReferenceCoverage(apiUrl, csrfToken, datasetKey);
-    const request = read<ReferenceScan>(apiUrl, 'assembly-reference-progress', { runId: data.runId })
-      .then((result) => (result.status === 'complete' ? result : prepare()), prepare);
+    const request = prepareReferenceCoverage(apiUrl, csrfToken, datasetKey, data.runId);
     requests.current.set(JSON.stringify([apiUrl, datasetKey, nextQueueRevision]), request);
-    void request.catch(() => {});
+    void request.response.catch(() => {});
   }
 
-  return { data, loading: !!datasetKey && !data && !error, error, retry, accept, reload };
+  return { data, loading: !!datasetKey && !data && !error, work: progress?.key === key ? progress.work : undefined, error, retry, accept, reload };
+}
+
+const coveragePhases = {
+  preparing: 'Preparing coverage…',
+  downloading: 'Downloading reference taxonomy…',
+  matching: 'Checking reference names…',
+  resolving: 'Calculating coverage…',
+  saving: 'Saving coverage results…',
+};
+
+function coverageAmount(work: CoverageWork | undefined) {
+  if (work?.completed === undefined || !work.unit) return undefined;
+  if (work.unit === 'bytes') {
+    const scale = Math.max(work.completed, work.total ?? 0);
+    const step = scale >= 1024 ** 3 ? 3 : scale >= 1024 ** 2 ? 2 : scale >= 1024 ? 1 : 0;
+    const format = (bytes: number) => (bytes / 1024 ** step).toLocaleString(undefined, { maximumFractionDigits: 1 });
+    const size = work.total ? `${format(work.completed)} of ${format(work.total)}` : format(work.completed);
+    return `${size} ${['B', 'KB', 'MB', 'GB'][step]}`;
+  }
+  const names = work.total
+    ? `${work.completed.toLocaleString()} of ${work.total.toLocaleString()}` : work.completed.toLocaleString();
+  return `${names} ${work.unit === 'usages' ? 'reference entries' : work.phase === 'saving' ? 'results' : 'names'}`;
 }
 
 export function ReferenceCoverage({
-  coverage, loading, error, onRetry, filtered, onFilter,
+  coverage, loading, work, error, onRetry, filtered, onFilter,
 }: {
   coverage?: ReferenceScan;
   loading: boolean;
+  work?: CoverageWork;
   error?: string;
   onRetry: () => void;
   filtered: boolean;
   onFilter: (filtered: boolean) => void;
 }) {
+  const phase = coveragePhases[work?.phase ?? 'preparing'];
+  const amount = coverageAmount(work);
+  const percent = work?.total && work.completed !== undefined
+    ? Math.min(100, Math.floor(100 * work.completed / work.total)) : undefined;
   return (
     <div className={mappingStyles.referenceOptions}>
-      <div className={mappingStyles.coverageStatus} role="status">
-        {loading && <span className={mappingStyles.coverageSpinner} aria-hidden="true" />}
-        <p className={styles.muted}>
-          {loading ? 'Loading coverage…' : coverage ? <>Coverage <strong>{coverage.percentage.toLocaleString()}%</strong></> : 'Coverage unavailable'}
-        </p>
-        {error && <button type="button" className={`${styles.button} ${mappingStyles.coverageRetry}`} title={error} onClick={onRetry}>Retry</button>}
-      </div>
+      {loading ? (
+        <div className={mappingStyles.coverageProgress}>
+          <div className={mappingStyles.coveragePhase}>
+            <p className={styles.muted} role="status">{phase}</p>
+            {amount && <span className={styles.muted}>{amount}</span>}
+          </div>
+          <div className={mappingStyles.coverageTrack} role="progressbar" aria-label={phase}
+            aria-valuenow={percent} aria-valuetext={amount}>
+            {percent === undefined ? <span className={mappingStyles.coverageActivity} />
+              : <span className={mappingStyles.coverageFill} style={{ width: `${percent}%` }} />}
+          </div>
+        </div>
+      ) : (
+        <div className={mappingStyles.coverageStatus} role="status">
+          <p className={styles.muted}>
+            {coverage ? <>Coverage <strong>{coverage.percentage.toLocaleString()}%</strong></> : 'Coverage unavailable'}
+            {error && <span className={mappingStyles.coverageError}>{error}</span>}
+          </p>
+          {error && <button type="button" className={`${styles.button} ${mappingStyles.coverageRetry}`} onClick={onRetry}>Retry</button>}
+        </div>
+      )}
       <label
         className={mappingStyles.filter}
         title={coverage ? undefined : 'The full reference is shown until coverage is available.'}

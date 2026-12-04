@@ -302,6 +302,17 @@ export default function TaxonomyEditorTree({
     }
   }, [requestedSearch]);
 
+  const pinLineage = useCallback((lineage: TreeNode[]) => {
+    const additions: Record<string, TreeNode> = {};
+    let parent: NodeId | null = null;
+    for (const ancestor of lineage) {
+      additions[branchKey(parent)] = ancestor;
+      parent = ancestor.id;
+    }
+    setExtraNodes(additions);
+    setOpen((branchesOpen) => new Set([...branchesOpen, ...lineage.slice(0, -1).map(({ id }) => id)]));
+  }, []);
+
   useEffect(() => {
     if (selected === undefined) {
       setExtraNodes({});
@@ -330,15 +341,8 @@ export default function TaxonomyEditorTree({
       }
       const node = lineage.at(-1);
       if (!node || node.id !== id) throw new Error('This name could not be located in the source tree.');
-      const additions: Record<string, TreeNode> = {};
-      let parent: NodeId | null = null;
-      for (const ancestor of lineage) {
-        additions[branchKey(parent)] = ancestor;
-        parent = ancestor.id;
-      }
       setSelectedNode(node);
-      setExtraNodes(additions);
-      setOpen((branchesOpen) => new Set([...branchesOpen, ...lineage.slice(0, -1).map(({ id: key }) => key)]));
+      pinLineage(lineage);
       setRevealing(false);
     }
 
@@ -355,13 +359,14 @@ export default function TaxonomyEditorTree({
     return () => {
       controller.abort();
     };
-  }, [loadLineage, revealAttempt, selected, selectedLineage]);
+  }, [loadLineage, pinLineage, revealAttempt, selected, selectedLineage]);
 
   useEffect(() => {
     if (!revealing) scrollToSelected(tree.current);
   }, [extraNodes, revealing, selected]);
 
-  function selectNode(node: EditorNode) {
+  function selectNode(node: EditorNode, lineage?: TreeNode[]) {
+    if (lineage) pinLineage(lineage);
     setSelectedNode(node);
     setQuery(null);
     setSearchOpen(false);
@@ -411,7 +416,7 @@ export default function TaxonomyEditorTree({
     }
   }
 
-  function renderNodes(parent: NodeId | null, ancestors: ReadonlySet<NodeId> = new Set()): ReactNode {
+  function renderNodes(parent: NodeId | null, ancestors: TreeNode[] = []): ReactNode {
     const key = branchKey(parent);
     const branch = branches[key];
     const page = branch?.page;
@@ -429,9 +434,10 @@ export default function TaxonomyEditorTree({
         {branch?.error && <p className={styles.error} role="alert">{branch.error}</p>}
         {!!nodes.length && (
           <ul className={sourceStyles.list}>
-            {nodes.filter(({ id }) => !ancestors.has(id)).map((node) => {
+            {nodes.filter(({ id }) => !ancestors.some((ancestor) => ancestor.id === id)).map((node) => {
               const unknownChildren = node === extra && node.hasChildren === undefined && !branches[branchKey(node.id)]?.page;
               const expandable = !!node.hasChildren || open.has(node.id) || unknownChildren;
+              const lineage = [...ancestors, node];
               return (
               <li key={node.id}>
                 <div
@@ -459,7 +465,7 @@ export default function TaxonomyEditorTree({
                     aria-pressed={selected === node.id}
                     draggable={onDragNode ? true : undefined}
                     onDragStart={onDragNode ? (event) => onDragNode(event, node) : undefined}
-                    onClick={() => selectNode(node)}
+                    onClick={() => selectNode(node, lineage)}
                     onKeyDown={assembly ? (event) => navigateAssemblyRows(event, node, parent, expandable) : undefined}
                   >
                     <TaxonName node={node} italicize scientificNameClass={sourceStyles.scientificName} rankSeparator=":" nameStatus={node.nameStatus} />
@@ -471,7 +477,7 @@ export default function TaxonomyEditorTree({
                 </div>
                 {open.has(node.id) && (
                   <div className={sourceStyles.branch}>
-                    {renderNodes(node.id, new Set([...ancestors, node.id]))}
+                    {renderNodes(node.id, lineage)}
                   </div>
                 )}
               </li>

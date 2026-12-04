@@ -1,7 +1,7 @@
 'use client';
 
 import React, {
-  useCallback, useEffect, useRef, useState,
+  useCallback, useEffect, useMemo, useRef, useState,
 } from 'react';
 import type { DragEvent } from 'react';
 import Close from '@mui/icons-material/Close';
@@ -60,6 +60,33 @@ type UpdateRun = TaxonomyRun & {
   neonRuns?: NeonSyncRun[];
 };
 
+interface ReferenceLocation {
+  datasetKey?: string;
+  sourceNodeId?: string;
+}
+
+function referenceLocation(): ReferenceLocation {
+  if (typeof window === 'undefined') return {};
+  const params = new URLSearchParams(window.location.search);
+  const datasetKey = params.get('datasetKey') ?? '';
+  if (!/^[A-Za-z0-9]{1,32}$/.test(datasetKey)) return {};
+  const sourceNodeId = params.get('sourceNodeId') || undefined;
+  return { datasetKey, sourceNodeId };
+}
+
+function referenceUrl({ datasetKey, sourceNodeId }: ReferenceLocation) {
+  const url = new URL(window.location.href);
+  if (datasetKey) url.searchParams.set('datasetKey', datasetKey);
+  else url.searchParams.delete('datasetKey');
+  if (datasetKey && sourceNodeId) url.searchParams.set('sourceNodeId', sourceNodeId);
+  else url.searchParams.delete('sourceNodeId');
+  return url;
+}
+
+function pushLocation(url: URL) {
+  if (url.href !== window.location.href) window.history.pushState(null, '', url.href);
+}
+
 function titleForSector(sector: Sector) {
   return sector.rootName || (sector.rootTid ? `Taxon ${sector.rootTid}` : 'Backbone');
 }
@@ -93,9 +120,9 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [tab, setTab] = useState<Tab>('Assembly');
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [selected, setSelected] = useState<BiorepoTaxon>();
-  const [sourceDataset, setSourceDataset] = useState<SourceDataset>();
+  const [reference, setReference] = useState(referenceLocation);
+  const [referenceDatasets, setReferenceDatasets] = useState<Record<string, SourceDataset>>({});
   const [sourceNode, setSourceNode] = useState<EditorNode>();
-  const [sourceRootId, setSourceRootId] = useState<string>();
   const [referenceSources, setReferenceSources] = useState<SourceDataset[]>();
   const [chooseDefaultReference, setChooseDefaultReference] = useState(true);
   const [onlyUnmapped, setOnlyUnmapped] = useState(true);
@@ -122,7 +149,14 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const inAssembly = tab === 'Assembly';
-  const referenceCoverage = useReferenceCoverage(apiUrl, csrfToken, inAssembly ? sourceDataset?.datasetKey : undefined, queueRevision);
+  const { datasetKey, sourceNodeId: sourceRootId } = reference;
+  const knownDataset = datasetKey ? referenceDatasets[datasetKey]
+    ?? referenceSources?.find((dataset) => dataset.datasetKey === datasetKey)
+    ?? sectors?.find((dataset) => dataset.datasetKey === datasetKey) : undefined;
+  const sourceDataset = useMemo(() => datasetKey
+    ? knownDataset ?? { datasetKey, label: `ChecklistBank dataset ${datasetKey}` }
+    : undefined, [datasetKey, knownDataset]);
+  const referenceCoverage = useReferenceCoverage(apiUrl, csrfToken, inAssembly ? datasetKey : undefined, queueRevision);
   const scanRunId = referenceCoverage.data?.runId;
   const filteredRunId = inAssembly && onlyUnmapped ? scanRunId : undefined;
 
@@ -178,61 +212,110 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   }, [apiUrl, inAssembly, revision]);
 
   useEffect(() => {
-    if (!inAssembly || !chooseDefaultReference) return;
-    const reference = sectors?.find((sector) => sector.rootTid === 0)
+    if (!inAssembly || datasetKey || !chooseDefaultReference) return;
+    const defaultDataset = sectors?.find((sector) => sector.rootTid === 0)
       ?? referenceSources?.find((source) => source.default)
       ?? referenceSources?.[0];
-    if (!reference) return;
-    setSourceDataset((current) => current ?? reference);
+    if (!defaultDataset) return;
+    const next = { datasetKey: defaultDataset.datasetKey };
+    setReference(next);
+    window.history.replaceState(window.history.state, '', referenceUrl(next).href);
     setChooseDefaultReference(false);
-  }, [chooseDefaultReference, inAssembly, referenceSources, sectors]);
+  }, [chooseDefaultReference, datasetKey, inAssembly, referenceSources, sectors]);
+
+  useEffect(() => {
+    if (!datasetKey || knownDataset) return undefined;
+    const controller = new AbortController();
+    read<Page<SourceDataset>>(apiUrl, 'source-datasets', { q: datasetKey }, { signal: controller.signal })
+      .then(({ items }) => {
+        const dataset = items.find((item) => item.datasetKey === datasetKey);
+        if (dataset && !controller.signal.aborted) {
+          setReferenceDatasets((current) => ({ ...current, [datasetKey]: dataset }));
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [apiUrl, datasetKey, knownDataset]);
+
+  useEffect(() => {
+    function restoreReference() {
+      const next = referenceLocation();
+      if (next.datasetKey === datasetKey && next.sourceNodeId === sourceRootId) return;
+      setReference(next);
+      setChooseDefaultReference(false);
+      setSourceNode(undefined);
+      setPendingName(undefined);
+      setRequestedSourceSearch(undefined);
+      setSavedAssemblySector(undefined);
+      setSectorDrop(undefined);
+      if (next.datasetKey !== datasetKey) setOnlyUnmapped(true);
+    }
+    window.addEventListener('popstate', restoreReference);
+    return () => window.removeEventListener('popstate', restoreReference);
+  }, [datasetKey, sourceRootId]);
 
   const loadSource = useCallback(
     (parent: EditorNode['id'] | null, offset: number, limit: number) => (
       read<Page<EditorNode>>(apiUrl, filteredRunId ? 'sector-filtered-tree' : 'source-tree', {
-        datasetKey: sourceDataset?.datasetKey, runId: filteredRunId, parent, offset, limit,
+        datasetKey, runId: filteredRunId, parent, offset, limit,
       })
     ),
-    [apiUrl, filteredRunId, sourceDataset?.datasetKey],
+    [apiUrl, datasetKey, filteredRunId],
   );
   const searchSource = useCallback(
     (q: string, offset: number, limit: number, signal?: AbortSignal) => read<Page<EditorNode>>(
       apiUrl, filteredRunId ? 'assembly-reference-search' : 'source-search',
-      { datasetKey: sourceDataset?.datasetKey, runId: filteredRunId, q, offset, limit }, { signal },
+      { datasetKey, runId: filteredRunId, q, offset, limit }, { signal },
     ),
-    [apiUrl, filteredRunId, sourceDataset?.datasetKey],
+    [apiUrl, datasetKey, filteredRunId],
   );
   const loadSourceLineage = useCallback(
-    (usageId: EditorNode['id'], signal?: AbortSignal) => read<EditorNode[]>(
-      apiUrl, filteredRunId ? 'assembly-reference-lineage' : 'source-lineage',
-      { datasetKey: sourceDataset?.datasetKey, runId: filteredRunId, usageId }, { signal },
-    ),
-    [apiUrl, filteredRunId, sourceDataset?.datasetKey],
+    async (usageId: EditorNode['id'], signal?: AbortSignal) => {
+      const loadLineage = (runId?: number) => read<EditorNode[]>(
+        apiUrl, runId ? 'assembly-reference-lineage' : 'source-lineage',
+        { datasetKey, runId, usageId }, { signal },
+      );
+      let lineage = await loadLineage(filteredRunId);
+      // A linked or selected node can be outside the unmapped-only result.
+      if (filteredRunId && !lineage.length && !signal?.aborted) lineage = await loadLineage();
+      const node = lineage.at(-1);
+      if (!signal?.aborted && node?.id === usageId) setSourceNode(node);
+      return lineage;
+    }, [apiUrl, datasetKey, filteredRunId],
   );
 
-  function selectDataset(dataset?: SourceDataset, rootId?: string | null) {
-    setSourceDataset(dataset);
+  function selectDataset(dataset?: SourceDataset | string, rootId?: string | null, targetTid?: number | null) {
+    const next = { datasetKey: typeof dataset === 'string' ? dataset : dataset?.datasetKey, sourceNodeId: rootId || undefined };
+    if (typeof dataset === 'object') setReferenceDatasets((current) => ({ ...current, [dataset.datasetKey]: dataset }));
+    setReference(next);
     setSourceNode(undefined);
-    setSourceRootId(rootId || undefined);
     setOnlyUnmapped(true);
     setPendingName(undefined);
     setRequestedSourceSearch(undefined);
     setChooseDefaultReference(false);
     setSavedAssemblySector(undefined);
     setSectorDrop(undefined);
+    const url = referenceUrl(next);
+    if (targetTid !== undefined) showTaxonInAssembly(targetTid, url);
+    else pushLocation(url);
+  }
+
+  function selectSourceNode(node?: EditorNode) {
+    const next = { datasetKey, sourceNodeId: node ? String(node.id) : undefined };
+    setReference(next);
+    setSourceNode(node);
+    setRequestedSourceSearch(undefined);
+    pushLocation(referenceUrl(next));
   }
 
   function choosePendingName(name: PendingAssemblyName) {
     setPendingName(name);
     if (name.sourceNodeId) {
       const id = String(name.sourceNodeId);
-      setSourceNode(name.sourceLineage?.at(-1) ?? { id, name: name.name });
-      setSourceRootId(id);
-      setRequestedSourceSearch(undefined);
+      selectSourceNode(name.sourceLineage?.at(-1) ?? { id, name: name.name });
     } else {
       setOnlyUnmapped(false);
-      setSourceNode(undefined);
-      setSourceRootId(undefined);
+      selectSourceNode();
       setRequestedSourceSearch({ name: name.name });
     }
   }
@@ -276,8 +359,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   function onSectorApplied(result: SectorApplyResult, appliedScanRunId: number) {
     setSectorDrop(undefined);
     setPendingName(undefined);
-    setSourceNode(undefined);
-    setSourceRootId(undefined);
     setNotice(`${result.mapped.toLocaleString()} names mapped · ${result.unresolved.toLocaleString()} need review.`);
     setSelectedRunId(result.runId);
     refreshView();
@@ -307,13 +388,11 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   }
 
   function openSavedAssemblySector(sector: SavedAssemblySector) {
-    const dataset = referenceSources?.find((source) => source.datasetKey === sector.datasetKey)
-      ?? sectors?.find((source) => source.datasetKey === sector.datasetKey)
-      ?? { datasetKey: sector.datasetKey, label: `ChecklistBank dataset ${sector.datasetKey}` };
-    selectDataset(dataset, sector.sourceNodeId);
-    setSourceNode({ id: sector.sourceNodeId, name: `Source taxon ${sector.sourceNodeId}` });
+    const dataset = referenceDatasets[sector.datasetKey]
+      ?? referenceSources?.find((source) => source.datasetKey === sector.datasetKey)
+      ?? sectors?.find((source) => source.datasetKey === sector.datasetKey) ?? sector.datasetKey;
+    selectDataset(dataset, sector.sourceNodeId, sector.targetTid || null);
     setSavedAssemblySector(sector);
-    showTaxonInAssembly(sector.targetTid || null);
   }
 
   const loadSelected = useCallback((tid: number) => {
@@ -334,11 +413,10 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     if (tid !== null) loadSelected(tid);
   }, [loadSelected]);
 
-  function showTaxonInAssembly(tid: number | null) {
-    const url = new URL(window.location.href);
+  function showTaxonInAssembly(tid: number | null, url = new URL(window.location.href)) {
     if (tid === null) url.searchParams.delete('tid');
     else url.searchParams.set('tid', String(tid));
-    if (url.href !== window.location.href) window.history.pushState(null, '', url.href);
+    pushLocation(url);
     setNavigationVersion((version) => version + 1);
     setTab('Assembly');
   }
@@ -349,8 +427,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   }
 
   function openSector(sector: Sector) {
-    selectDataset(sector, sector.sourceRootId);
-    showTaxonInAssembly(sector.rootTid || null);
+    selectDataset(sector, sector.sourceRootId, sector.rootTid || null);
   }
 
   async function mutate(work: () => Promise<void>) {
@@ -737,33 +814,26 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                 <ReferenceCoverage
                   coverage={referenceCoverage.data}
                   loading={referenceCoverage.loading}
+                  work={referenceCoverage.work}
                   error={referenceCoverage.error}
                   onRetry={referenceCoverage.retry}
                   filtered={onlyUnmapped}
-                  onFilter={(filtered) => {
-                    setOnlyUnmapped(filtered);
-                    setSourceNode(undefined);
-                    setSourceRootId(undefined);
-                  }}
+                  onFilter={setOnlyUnmapped}
                 />
               )}
               {sourceDataset && (
                 <TaxonomyEditorTree
-                  key={`${sourceDataset.datasetKey}:${filteredRunId ? `${filteredRunId}:${revision}` : ''}`}
+                  key={`${sourceDataset.datasetKey}:${revision}`}
                   loadChildren={loadSource}
                   loadLineage={loadSourceLineage}
                   search={searchSource}
-                  selected={sourceNode?.id ?? sourceRootId}
+                  selected={sourceRootId}
                   selectedName={sourceNode?.name}
-                  selectedLineage={pendingName?.sourceNodeId != null && String(pendingName.sourceNodeId) === String(sourceNode?.id)
+                  selectedLineage={pendingName?.sourceNodeId != null && String(pendingName.sourceNodeId) === sourceRootId
                     ? pendingName.sourceLineage : undefined}
                   requestedSearch={requestedSourceSearch}
                   onDragNode={busy ? undefined : dragReference}
-                  onSelect={(node) => {
-                    setSourceNode(node);
-                    setSourceRootId(String(node.id));
-                    setRequestedSourceSearch(undefined);
-                  }}
+                  onSelect={selectSourceNode}
                 />
               )}
               {sourceDataset && (
@@ -902,10 +972,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                       <button
                         type="button"
                         className={styles.button}
-                        onClick={() => {
-                          setSourceRootId(undefined);
-                          setSourceNode(undefined);
-                        }}
+                        onClick={() => selectSourceNode()}
                       >
                         Clear source taxon
                       </button>
