@@ -18,7 +18,7 @@ export type SectorMode = keyof typeof sectorRules;
 export interface ReferenceScan {
   runId: number;
   datasetKey: string;
-  status: 'running' | 'complete' | 'stale';
+  status: 'running' | 'complete' | 'stale' | 'failed';
   total: number;
   scanned: number;
   matched: number;
@@ -26,34 +26,57 @@ export interface ReferenceScan {
   unmatched: number;
   found?: number;
   percentage: number;
+  message?: string | null;
+}
+
+async function prepareReferenceCoverage(apiUrl: string, csrfToken: string, datasetKey: string) {
+  let result = await write<ReferenceScan>(apiUrl, csrfToken, 'prepare-assembly-reference', { datasetKey });
+  const deadline = Date.now() + 240_000;
+  while (result.status === 'running' && Date.now() < deadline) {
+    await new Promise((resolve) => window.setTimeout(resolve, 2_000));
+    result = await read<ReferenceScan>(apiUrl, 'assembly-reference-progress', { runId: result.runId });
+  }
+  if (result.status !== 'complete') throw new Error(result.message ?? 'Could not load reference coverage.');
+  return result;
 }
 
 export function useReferenceCoverage(apiUrl: string, csrfToken: string, datasetKey: string | undefined,
   queueRevision: number) {
   const key = JSON.stringify([apiUrl, datasetKey, queueRevision]);
   const [results, setResults] = useState<Record<string, ReferenceScan>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
   const requests = useRef(new Map<string, Promise<ReferenceScan>>());
   const data = results[key];
+  const error = errors[key];
 
   useEffect(() => {
-    if (!datasetKey || data) return undefined;
+    if (!datasetKey || data || error) return undefined;
     const pending = requests.current;
-    const request = pending.get(key)
-      ?? write<ReferenceScan>(apiUrl, csrfToken, 'prepare-assembly-reference', { datasetKey });
+    const request = pending.get(key) ?? prepareReferenceCoverage(apiUrl, csrfToken, datasetKey);
     pending.set(key, request);
     const forgetRequest = () => {
       if (pending.get(key) === request) pending.delete(key);
     };
     let active = true;
     void request.then((result) => {
-      if (result.status !== 'complete') forgetRequest();
-      else if (active) {
+      if (active) {
         setResults((current) => ({ ...current, [key]: result }));
         forgetRequest();
       }
-    }, forgetRequest);
+    }, (err) => {
+      forgetRequest();
+      if (active) setErrors((current) => ({ ...current, [key]: messageFor(err) }));
+    });
     return () => { active = false; };
-  }, [apiUrl, csrfToken, data, datasetKey, key]);
+  }, [apiUrl, csrfToken, data, datasetKey, error, key]);
+
+  function retry() {
+    setErrors((current) => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  }
 
   function accept(result: ReferenceScan) {
     setResults((current) => (current[key]?.runId === result.runId
@@ -62,26 +85,35 @@ export function useReferenceCoverage(apiUrl: string, csrfToken: string, datasetK
 
   function reload(nextQueueRevision: number) {
     if (!data || !datasetKey) return;
-    const prepare = () => write<ReferenceScan>(apiUrl, csrfToken, 'prepare-assembly-reference', { datasetKey });
+    const prepare = () => prepareReferenceCoverage(apiUrl, csrfToken, datasetKey);
     const request = read<ReferenceScan>(apiUrl, 'assembly-reference-progress', { runId: data.runId })
       .then((result) => (result.status === 'complete' ? result : prepare()), prepare);
     requests.current.set(JSON.stringify([apiUrl, datasetKey, nextQueueRevision]), request);
     void request.catch(() => {});
   }
 
-  return { data, accept, reload };
+  return { data, loading: !!datasetKey && !data && !error, error, retry, accept, reload };
 }
 
 export function ReferenceCoverage({
-  coverage, filtered, onFilter,
+  coverage, loading, error, onRetry, filtered, onFilter,
 }: {
   coverage?: ReferenceScan;
+  loading: boolean;
+  error?: string;
+  onRetry: () => void;
   filtered: boolean;
   onFilter: (filtered: boolean) => void;
 }) {
   return (
     <div className={mappingStyles.referenceOptions}>
-      <p className={styles.muted}>Coverage <strong>{coverage ? `${coverage.percentage.toLocaleString()}%` : '—'}</strong></p>
+      <div className={mappingStyles.coverageStatus} role="status">
+        {loading && <span className={mappingStyles.coverageSpinner} aria-hidden="true" />}
+        <p className={styles.muted}>
+          {loading ? 'Loading coverage…' : coverage ? <>Coverage <strong>{coverage.percentage.toLocaleString()}%</strong></> : 'Coverage unavailable'}
+        </p>
+        {error && <button type="button" className={`${styles.button} ${mappingStyles.coverageRetry}`} title={error} onClick={onRetry}>Retry</button>}
+      </div>
       <label
         className={mappingStyles.filter}
         title={coverage ? undefined : 'The full reference is shown until coverage is available.'}
@@ -112,6 +144,7 @@ export interface PendingAssemblyName {
   outcome?: string;
   reason?: string | null;
   sourceNodeId?: string | number | null;
+  sourceLineage?: EditorNode[];
   scanCandidateId?: number;
 }
 

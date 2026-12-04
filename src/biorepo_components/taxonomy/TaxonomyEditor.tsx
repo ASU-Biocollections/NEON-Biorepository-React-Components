@@ -36,9 +36,8 @@ import type {
 } from './TaxonomyEditorNeonSync';
 import TaxonomyEditorHistory, { runLabel } from './TaxonomyEditorHistory';
 import type { TaxonomyRun } from './TaxonomyEditorHistory';
-import TaxonomyEditorTree, { TaxonName } from './TaxonomyEditorTree';
+import TaxonomyEditorTree, { TaxonName, TaxonomyAssemblyTree } from './TaxonomyEditorTree';
 import TaxonomyEditorDatasetPicker from './TaxonomyEditorDatasetPicker';
-import TaxonomyExplorer from './TaxonomyExplorer';
 import styles from './TaxonomyEditor.module.css';
 import mappingStyles from './TaxonomyEditorAssemblyMapping.module.css';
 
@@ -101,7 +100,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [chooseDefaultReference, setChooseDefaultReference] = useState(true);
   const [onlyUnmapped, setOnlyUnmapped] = useState(true);
   const [pendingName, setPendingName] = useState<PendingAssemblyName>();
-  const [requestedSourceSearch, setRequestedSourceSearch] = useState<string>();
+  const [requestedSourceSearch, setRequestedSourceSearch] = useState<{ name: string }>();
   const [sectorDrop, setSectorDrop] = useState<AssemblyDrop>();
   const [savedAssemblySector, setSavedAssemblySector] = useState<SavedAssemblySector>();
   const [sectors, setSectors] = useState<Sector[]>();
@@ -204,9 +203,9 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     [apiUrl, filteredRunId, sourceDataset?.datasetKey],
   );
   const loadSourceLineage = useCallback(
-    (usageId: EditorNode['id']) => read<EditorNode[]>(
+    (usageId: EditorNode['id'], signal?: AbortSignal) => read<EditorNode[]>(
       apiUrl, filteredRunId ? 'assembly-reference-lineage' : 'source-lineage',
-      { datasetKey: sourceDataset?.datasetKey, runId: filteredRunId, usageId },
+      { datasetKey: sourceDataset?.datasetKey, runId: filteredRunId, usageId }, { signal },
     ),
     [apiUrl, filteredRunId, sourceDataset?.datasetKey],
   );
@@ -227,14 +226,14 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     setPendingName(name);
     if (name.sourceNodeId) {
       const id = String(name.sourceNodeId);
-      setSourceNode({ id, name: name.name });
+      setSourceNode(name.sourceLineage?.at(-1) ?? { id, name: name.name });
       setSourceRootId(id);
       setRequestedSourceSearch(undefined);
     } else {
       setOnlyUnmapped(false);
       setSourceNode(undefined);
       setSourceRootId(undefined);
-      setRequestedSourceSearch(name.name);
+      setRequestedSourceSearch({ name: name.name });
     }
   }
 
@@ -684,15 +683,13 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               <div className={styles.sectionHeading}>
                 <h2 className={styles.panelTitle}>Biorepository assembly</h2>
               </div>
-              <TaxonomyExplorer
-                apiUrl={apiUrl}
+              <TaxonomyAssemblyTree
                 colApiUrl={colApiUrl}
-                editorTree={{
-                  revision,
-                  navigationVersion,
-                  onSelectionChange: selectTaxon,
-                  onReferenceDrop: sourceDataset && !busy ? dropReference : undefined,
-                }}
+                revision={revision}
+                navigationVersion={navigationVersion}
+                selectedName={selected?.name}
+                onSelectionChange={selectTaxon}
+                onReferenceDrop={sourceDataset && !busy ? dropReference : undefined}
               />
               {sourceDataset && (
                 <div
@@ -739,6 +736,9 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               {sourceDataset && (
                 <ReferenceCoverage
                   coverage={referenceCoverage.data}
+                  loading={referenceCoverage.loading}
+                  error={referenceCoverage.error}
+                  onRetry={referenceCoverage.retry}
                   filtered={onlyUnmapped}
                   onFilter={(filtered) => {
                     setOnlyUnmapped(filtered);
@@ -755,6 +755,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   search={searchSource}
                   selected={sourceNode?.id ?? sourceRootId}
                   selectedName={sourceNode?.name}
+                  selectedLineage={pendingName?.sourceNodeId != null && String(pendingName.sourceNodeId) === String(sourceNode?.id)
+                    ? pendingName.sourceLineage : undefined}
                   requestedSearch={requestedSourceSearch}
                   onDragNode={busy ? undefined : dragReference}
                   onSelect={(node) => {

@@ -16,6 +16,20 @@
   padding: 6px 8px;
 }
 .referenceOptions { font-size: 13px; }
+.coverageStatus { align-items: center; display: flex; gap: 6px; }
+.coverageSpinner {
+  animation: rotateCoverage 800ms linear infinite;
+  border: 2px solid var(--tax-border);
+  border-block-start-color: var(--tax-primary);
+  border-radius: 50%;
+  flex: 0 0 13px;
+  height: 13px;
+}
+.coverageStatus .coverageRetry { font-size: inherit; min-height: 24px; padding: 1px 6px; }
+@keyframes rotateCoverage { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  .coverageSpinner { animation: none; }
+}
 .filter, .rules label { align-items: start; display: flex; gap: 6px; }
 .filter input, .rules input {
   accent-color: var(--tax-primary);

@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import type { DragEvent, ReactNode } from 'react';
+import type { DragEvent, KeyboardEvent, ReactNode } from 'react';
 import Cancel from '@mui/icons-material/Cancel';
-import { Autocomplete, Box, TextField } from '@mui/material';
+import { Autocomplete, Box, CircularProgress, TextField } from '@mui/material';
 import { alpha } from '@mui/material/styles';
-import { messageFor } from './TaxonomyEditorApi';
+import { messageFor, referenceTaxonDragType } from './TaxonomyEditorApi';
 import type { EditorNode, Page } from './TaxonomyEditorApi';
 import styles from './TaxonomyEditor.module.css';
 import sourceStyles from './TaxonomyEditorSourceTree.module.css';
@@ -17,19 +17,25 @@ const italicRanks = new Set([
 ]);
 
 type NodeId = EditorNode['id'];
+type TreeNode = EditorNode & { nameStatus?: string; terminalTaxonCount?: number; suggestion?: string };
+type AssemblyNode = TreeNode & { id: string; childCount?: number };
+type AssemblySuggestion = Omit<TreeNode, 'id'> & { usageId: string };
 
 interface TreeProps {
-  loadChildren: (parent: NodeId | null, offset: number, limit: number) => Promise<Page<EditorNode>>;
-  loadLineage: (id: NodeId) => Promise<EditorNode[]>;
-  search: (query: string, offset: number, limit: number, signal?: AbortSignal) => Promise<Page<EditorNode>>;
+  loadChildren: (parent: NodeId | null, offset: number, limit: number) => Promise<Page<TreeNode>>;
+  loadLineage: (id: NodeId, signal?: AbortSignal) => Promise<TreeNode[] | null>;
+  search: (query: string, offset: number, limit: number, signal?: AbortSignal) => Promise<Page<TreeNode>>;
   selected: NodeId | undefined;
   selectedName?: string;
-  requestedSearch?: string;
+  selectedLineage?: TreeNode[];
+  requestedSearch?: { name: string };
+  assembly?: boolean;
   onSelect: (node: EditorNode) => void;
   onDragNode?: (event: DragEvent<HTMLButtonElement>, node: EditorNode) => void;
+  onReferenceDrop?: (targetTid: number, source: string) => void;
 }
 
-interface BranchPage extends Page<EditorNode> {
+interface BranchPage extends Page<TreeNode> {
   offset: number;
 }
 
@@ -41,13 +47,14 @@ interface Branch {
 
 interface SearchResult {
   term: string;
-  items: EditorNode[];
+  items: TreeNode[];
   error?: string;
 }
 
 export function TaxonName({
-  node, italicize = false, scientificNameClass, rankSeparator = '',
-}: { node: EditorNode; italicize?: boolean; scientificNameClass?: string; rankSeparator?: string }) {
+  node, italicize = false, scientificNameClass, rankSeparator = '', nameStatus,
+}: { node: EditorNode; italicize?: boolean; scientificNameClass?: string; rankSeparator?: string; nameStatus?: string }) {
+  const badge = nameStatus ?? (node.status === 'synonym' ? 'Synonym' : undefined);
   return (
     <>
       {node.rank && (
@@ -66,7 +73,7 @@ export function TaxonName({
           {node.author}
         </span>
       )}
-      {node.status === 'synonym' && <span className={styles.synonym}>Synonym</span>}
+      {badge && <span className={styles.synonym}>{badge}</span>}
     </>
   );
 }
@@ -75,8 +82,8 @@ function branchKey(parent: NodeId | null) {
   return parent === null ? 'root' : `taxon:${parent}`;
 }
 
-function nameForOption(node: EditorNode) {
-  return [node.name, node.author].filter(Boolean).join(' ');
+function nameForOption(node: TreeNode) {
+  return node.suggestion ?? [node.name, node.author].filter(Boolean).join(' ');
 }
 
 function scrollToSelected(root: HTMLDivElement | null) {
@@ -88,24 +95,120 @@ function scrollToSelected(root: HTMLDivElement | null) {
   else if (row.bottom > pane.bottom) root.scrollTop += row.bottom - pane.bottom;
 }
 
+function SourceTreeStatus({ children }: { children: ReactNode }) {
+  return (
+    <Box className={styles.muted} role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, my: 1 }}>
+      <CircularProgress size={14} aria-hidden="true" />
+      {children}
+    </Box>
+  );
+}
+
+function assemblySelection() {
+  const tid = new URLSearchParams(window.location.search).get('tid');
+  return tid && /^[1-9]\d*$/.test(tid) ? tid : undefined;
+}
+
+function assemblyNode(node: AssemblyNode): TreeNode {
+  return { ...node, hasChildren: node.hasChildren ?? (node.childCount === undefined ? undefined : node.childCount > 0) };
+}
+
+export function TaxonomyAssemblyTree({ colApiUrl, revision, navigationVersion, selectedName, onSelectionChange, onReferenceDrop }: {
+  colApiUrl: string;
+  revision: number;
+  navigationVersion: number;
+  selectedName?: string;
+  onSelectionChange: (tid: number | null) => void;
+  onReferenceDrop?: (tid: number, source: string) => void;
+}) {
+  const [tid, setTid] = useState(assemblySelection);
+
+  useEffect(() => { setTid(assemblySelection()); }, [navigationVersion]);
+  useEffect(() => {
+    const onPopState = () => setTid(assemblySelection());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+  useEffect(() => { onSelectionChange(tid ? Number(tid) : null); }, [onSelectionChange, tid]);
+
+  const readAssembly = useCallback(async <T,>(
+    path: string, params: Record<string, string> = {}, signal?: AbortSignal,
+  ): Promise<T> => {
+    const base = new URL(colApiUrl, window.location.href);
+    const url = new URL(`dataset/3/${path}`, base);
+    url.search = new URLSearchParams(params).toString();
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal });
+    if (!response.ok) throw new Error('The Assembly taxonomy could not be loaded.');
+    return response.json();
+  }, [colApiUrl]);
+
+  const loadChildren = useCallback(async (parent: NodeId | null, offset: number, limit: number) => {
+    const path = parent === null ? 'tree' : `tree/${encodeURIComponent(String(parent))}/children`;
+    const result = await readAssembly<{ result: AssemblyNode[]; total: number }>(
+      path, { offset: String(offset), limit: String(limit) },
+    );
+    return { items: result.result.map(assemblyNode), total: result.total };
+  }, [readAssembly]);
+
+  const loadLineage = useCallback(async (id: NodeId, signal?: AbortSignal) => {
+    const lineage = await readAssembly<AssemblyNode[]>(`tree/${encodeURIComponent(String(id))}`, {}, signal);
+    // Unplaced names can be selected for editing before they have a tree path.
+    return lineage.length ? lineage.map(assemblyNode) : null;
+  }, [readAssembly]);
+
+  const search = useCallback(async (query: string, _offset: number, limit: number, signal?: AbortSignal) => {
+    const results = await readAssembly<AssemblySuggestion[]>(
+      'nameusage/suggest', { q: query, limit: String(Math.min(25, limit)) }, signal,
+    );
+    return { items: results.map(({ usageId, ...node }) => ({ ...node, id: usageId })), total: results.length };
+  }, [readAssembly]);
+
+  function select(node: EditorNode) {
+    const next = String(node.id);
+    if (next === tid) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('tid', next);
+    window.history.pushState(null, '', url.href);
+    setTid(next);
+  }
+
+  return (
+    <TaxonomyEditorTree
+      key={revision}
+      assembly
+      loadChildren={loadChildren}
+      loadLineage={loadLineage}
+      search={search}
+      selected={tid}
+      selectedName={selectedName}
+      onSelect={select}
+      onReferenceDrop={onReferenceDrop}
+    />
+  );
+}
+
 export default function TaxonomyEditorTree({
   loadChildren,
   loadLineage,
   search,
   selected,
   selectedName,
+  selectedLineage,
   requestedSearch,
+  assembly = false,
   onSelect,
   onDragNode,
+  onReferenceDrop,
 }: TreeProps) {
   const [branches, setBranches] = useState<Record<string, Branch>>({});
   const branchCache = useRef<Record<string, Branch>>({});
   const pendingPages = useRef(new Map<string, Promise<BranchPage | undefined>>());
   const generation = useRef(0);
   const [open, setOpen] = useState<Set<NodeId>>(new Set());
-  const [extraNodes, setExtraNodes] = useState<Record<string, EditorNode>>({});
+  const [extraNodes, setExtraNodes] = useState<Record<string, TreeNode>>({});
   const [selectedNode, setSelectedNode] = useState<EditorNode>();
   const [query, setQuery] = useState<string | null>(null);
+  const [searchOpen, setSearchOpen] = useState(false);
   const [result, setResult] = useState<SearchResult>();
   const [revealAttempt, setRevealAttempt] = useState(0);
   const [revealing, setRevealing] = useState(false);
@@ -168,7 +271,7 @@ export default function TaxonomyEditorTree({
   useEffect(() => {
     if (term.length < 2) return undefined;
     const controller = new AbortController();
-    const timer = window.setTimeout(async () => {
+    async function findNames() {
       try {
         const page = await search(term, 0, pageSize, controller.signal);
         if (!controller.signal.aborted) setResult({ term, items: page.items });
@@ -177,19 +280,26 @@ export default function TaxonomyEditorTree({
           setResult({ term, items: [], error: messageFor(error) });
         }
       }
-    }, 350);
+    }
+    const timer = term === requestedSearch?.name.trim()
+      ? undefined : window.setTimeout(findNames, assembly ? 500 : 350);
+    if (timer === undefined) void findNames();
     return () => {
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [search, term]);
+  }, [assembly, requestedSearch, search, term]);
 
   useEffect(() => {
     setQuery(null);
+    setSearchOpen(false);
   }, [selected]);
 
   useEffect(() => {
-    if (requestedSearch !== undefined) setQuery(requestedSearch);
+    if (requestedSearch !== undefined) {
+      setQuery(requestedSearch.name);
+      setSearchOpen(true);
+    }
   }, [requestedSearch]);
 
   useEffect(() => {
@@ -200,7 +310,8 @@ export default function TaxonomyEditorTree({
       return undefined;
     }
     const current = ++revealSequence.current;
-    const isCurrent = () => current === revealSequence.current;
+    const controller = new AbortController();
+    const isCurrent = () => current === revealSequence.current && !controller.signal.aborted;
     const id = selected;
     const target = tree.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
 
@@ -210,54 +321,50 @@ export default function TaxonomyEditorTree({
       return undefined;
     }
 
-    async function reveal() {
-      setRevealing(true);
-      try {
-        const lineage = await loadLineage(id);
-        const node = lineage.at(-1);
-        if (!isCurrent()) return;
-        if (!node || node.id !== id) throw new Error('This name could not be located in the source tree.');
-        setSelectedNode(node);
-        const additions: Record<string, EditorNode> = {};
-        let parent: NodeId | null = null;
-        for (const ancestor of lineage) {
-          const key = branchKey(parent);
-          let page = branchCache.current[key]?.page ?? await loadPage(parent);
-          if (!isCurrent()) return;
-          if (!page) throw new Error('The selected branch could not be loaded.');
-          // Source child lists omit synonyms. Add a selected synonym from its authoritative path.
-          if (!ancestor.status?.toLowerCase().includes('synonym')) {
-            while (!page.items.some((entry) => entry.id === ancestor.id) && page.offset < page.total) {
-              page = await loadPage(parent);
-              if (!isCurrent()) return;
-              if (!page) throw new Error('The selected branch could not be loaded.');
-            }
-          }
-          if (!page.items.some((entry) => entry.id === ancestor.id)) additions[key] = ancestor;
-          parent = ancestor.id;
-        }
-        setExtraNodes(additions);
-        setOpen((branchesOpen) => new Set([...branchesOpen, ...lineage.slice(0, -1).map(({ id: key }) => key)]));
-      } catch (error) {
-        if (isCurrent()) setRevealError(messageFor(error));
-      } finally {
-        if (isCurrent()) setRevealing(false);
+    function reveal(lineage: TreeNode[] | null) {
+      if (!isCurrent()) return;
+      if (lineage === null) {
+        setExtraNodes({});
+        setRevealing(false);
+        return;
       }
+      const node = lineage.at(-1);
+      if (!node || node.id !== id) throw new Error('This name could not be located in the source tree.');
+      const additions: Record<string, TreeNode> = {};
+      let parent: NodeId | null = null;
+      for (const ancestor of lineage) {
+        additions[branchKey(parent)] = ancestor;
+        parent = ancestor.id;
+      }
+      setSelectedNode(node);
+      setExtraNodes(additions);
+      setOpen((branchesOpen) => new Set([...branchesOpen, ...lineage.slice(0, -1).map(({ id: key }) => key)]));
+      setRevealing(false);
     }
 
-    void reveal();
+    if (selectedLineage?.at(-1)?.id === id) {
+      reveal(selectedLineage);
+      return undefined;
+    }
+    setRevealing(true);
+    void loadLineage(id, controller.signal).then(reveal).catch((error) => {
+      if (!isCurrent()) return;
+      setRevealError(messageFor(error));
+      setRevealing(false);
+    });
     return () => {
-      revealSequence.current += 1;
+      controller.abort();
     };
-  }, [loadLineage, loadPage, revealAttempt, selected]);
+  }, [loadLineage, revealAttempt, selected, selectedLineage]);
 
   useEffect(() => {
     if (!revealing) scrollToSelected(tree.current);
-  }, [revealing, selected]);
+  }, [extraNodes, revealing, selected]);
 
   function selectNode(node: EditorNode) {
     setSelectedNode(node);
     setQuery(null);
+    setSearchOpen(false);
     if (node.id === selected) setRevealAttempt((count) => count + 1);
     onSelect(node);
   }
@@ -275,13 +382,46 @@ export default function TaxonomyEditorTree({
     }
   }
 
+  function allowReferenceDrop(event: DragEvent<HTMLDivElement>) {
+    if (!event.dataTransfer.types.includes(referenceTaxonDragType)) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+  }
+
+  function dropReference(event: DragEvent<HTMLDivElement>, node: TreeNode) {
+    if (!event.dataTransfer.types.includes(referenceTaxonDragType)) return;
+    event.preventDefault();
+    onReferenceDrop?.(Number(node.id), event.dataTransfer.getData(referenceTaxonDragType));
+  }
+
+  function navigateAssemblyRows(event: KeyboardEvent<HTMLButtonElement>, node: TreeNode, parent: NodeId | null, expandable: boolean) {
+    const current = event.currentTarget;
+    if (event.key === 'ArrowLeft' && open.has(node.id)) {
+      event.preventDefault();
+      toggle(node);
+    } else if (event.key === 'ArrowRight' && expandable) {
+      event.preventDefault();
+      if (!open.has(node.id)) toggle(node);
+      else current.closest('li')?.querySelector<HTMLButtonElement>(`.${sourceStyles.branch} button[data-taxon-id]`)?.focus();
+    } else if (['ArrowDown', 'ArrowUp', 'ArrowLeft'].includes(event.key)) {
+      event.preventDefault();
+      const buttons = [...(tree.current?.querySelectorAll<HTMLButtonElement>('button[data-taxon-id]') ?? [])];
+      if (event.key === 'ArrowLeft') buttons.find((button) => button.dataset.taxonId === String(parent))?.focus();
+      else buttons[buttons.indexOf(current) + (event.key === 'ArrowDown' ? 1 : -1)]?.focus();
+    }
+  }
+
   function renderNodes(parent: NodeId | null, ancestors: ReadonlySet<NodeId> = new Set()): ReactNode {
     const key = branchKey(parent);
     const branch = branches[key];
     const page = branch?.page;
-    if (!page && !branch?.error) return <div className={styles.muted} role="status">Loading…</div>;
-
     const extra = extraNodes[key];
+    if (!page && !branch?.error && !extra) {
+      return parent === null || branch?.loading
+        ? <div className={styles.muted} role="status">Loading…</div>
+        : <button type="button" className={styles.button} onClick={() => void loadPage(parent)}>Load names</button>;
+    }
+
     const items = page?.items ?? [];
     const nodes = extra && !items.some(({ id }) => id === extra.id) ? [...items, extra] : items;
     return (
@@ -289,10 +429,17 @@ export default function TaxonomyEditorTree({
         {branch?.error && <p className={styles.error} role="alert">{branch.error}</p>}
         {!!nodes.length && (
           <ul className={sourceStyles.list}>
-            {nodes.filter(({ id }) => !ancestors.has(id)).map((node) => (
+            {nodes.filter(({ id }) => !ancestors.has(id)).map((node) => {
+              const unknownChildren = node === extra && node.hasChildren === undefined && !branches[branchKey(node.id)]?.page;
+              const expandable = !!node.hasChildren || open.has(node.id) || unknownChildren;
+              return (
               <li key={node.id}>
-                <div className={sourceStyles.row}>
-                  {node.hasChildren || open.has(node.id) ? (
+                <div
+                  className={sourceStyles.row}
+                  onDragOver={onReferenceDrop ? allowReferenceDrop : undefined}
+                  onDrop={onReferenceDrop ? (event) => dropReference(event, node) : undefined}
+                >
+                  {expandable ? (
                     <button
                       type="button"
                       className={sourceStyles.caretButton}
@@ -313,9 +460,13 @@ export default function TaxonomyEditorTree({
                     draggable={onDragNode ? true : undefined}
                     onDragStart={onDragNode ? (event) => onDragNode(event, node) : undefined}
                     onClick={() => selectNode(node)}
+                    onKeyDown={assembly ? (event) => navigateAssemblyRows(event, node, parent, expandable) : undefined}
                   >
-                    <TaxonName node={node} italicize scientificNameClass={sourceStyles.scientificName} rankSeparator=":" />
+                    <TaxonName node={node} italicize scientificNameClass={sourceStyles.scientificName} rankSeparator=":" nameStatus={node.nameStatus} />
                     {!!node.pendingCount && <span className={styles.muted}> · {node.pendingCount.toLocaleString()} unmapped</span>}
+                    {node.terminalTaxonCount !== undefined && (
+                      <span> · {node.terminalTaxonCount.toLocaleString()} {node.terminalTaxonCount === 1 ? 'taxon' : 'taxa'}</span>
+                    )}
                   </button>
                 </div>
                 {open.has(node.id) && (
@@ -324,11 +475,12 @@ export default function TaxonomyEditorTree({
                   </div>
                 )}
               </li>
-            ))}
+              );
+            })}
           </ul>
         )}
         {page && !nodes.length && !branch?.error && <p className={styles.muted}>No taxa to display.</p>}
-        {(branch?.error || (page && page.offset < page.total)) && (
+        {(branch?.error || (page ? page.offset < page.total : extra)) && (
           <button
             type="button"
             className={styles.button}
@@ -348,9 +500,12 @@ export default function TaxonomyEditorTree({
         freeSolo
         fullWidth
         size="small"
-        clearText="Clear source taxon search"
+        clearText={assembly ? 'Clear taxon search' : 'Clear source taxon search'}
         clearIcon={<Cancel sx={{ fontSize: 14 }} />}
         options={matching?.items ?? []}
+        open={searchOpen}
+        onOpen={() => setSearchOpen(true)}
+        onClose={() => setSearchOpen(false)}
         value={null}
         inputValue={query ?? focusedName}
         filterOptions={(options) => options}
@@ -368,11 +523,12 @@ export default function TaxonomyEditorTree({
             placeholder="Find taxon"
             slotProps={{
               ...params.slotProps,
-              htmlInput: { ...params.slotProps.htmlInput, 'aria-label': 'Find a source taxon' },
+              htmlInput: { ...params.slotProps.htmlInput, 'aria-label': assembly ? 'Find taxon' : 'Find a source taxon' },
             }}
           />
         )}
         sx={{
+          ...(assembly && { mb: 1, '& .MuiOutlinedInput-root': { borderRadius: '6px' } }),
           '& .MuiAutocomplete-clearIndicator': {
             visibility: 'visible',
             color: 'action.disabled',
@@ -384,12 +540,13 @@ export default function TaxonomyEditorTree({
         ? matching.error
           ? <p className={styles.error} role="alert">{matching.error}</p>
           : !matching.items.length && <p className={styles.muted} role="status">No matching taxa.</p>
-        : <p className={styles.muted} role="status">Searching…</p>)}
+        : <SourceTreeStatus>Searching {assembly ? 'Assembly' : 'reference'} names…</SourceTreeStatus>)}
+      {revealing && <SourceTreeStatus>Opening {assembly ? 'Assembly' : 'reference'} branch…</SourceTreeStatus>}
       {revealError && <p className={styles.error} role="alert">{revealError}</p>}
       <Box
         ref={tree}
         className={sourceStyles.viewport}
-        aria-busy={revealing || branches.root?.loading}
+        aria-busy={revealing || (!extraNodes.root && branches.root?.loading)}
         sx={(theme) => ({
           '--source-tree-primary': theme.palette.primary.main,
           '--source-tree-selection': alpha(theme.palette.primary.main, 0.13),
