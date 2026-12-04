@@ -172,6 +172,12 @@ export default function BiorepoPage() {
       })} />
       {isTaxonomyEditor && (
         <GlobalStyles styles={(theme) => ({
+          '#biorepo-page .MuiContainer-root:has(> [data-selenium="neon-page.content"] [data-taxonomy-assembly]), #biorepo-page [data-selenium="neon-page.content"]:has([data-taxonomy-assembly])': {
+            paddingBlockEnd: 0,
+          },
+          '#biorepo-page .neon-taxonomy-editor-page:has([data-taxonomy-assembly])': {
+            marginBlockEnd: 0,
+          },
           '#biorepo-page .taxonomy-editor-sidebar': {
             padding: 0,
             minWidth: 0,

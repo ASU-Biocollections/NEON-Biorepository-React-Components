@@ -17,8 +17,12 @@
 }
 @media (min-width: 900px) {
   :global(#neon-taxonomy-unmapped-sidebar) .pending {
+    block-size: var(--taxonomy-queue-height, auto);
+    grid-template-rows: auto auto minmax(0, 1fr);
+    padding-block-end: 0;
     padding-block-start: var(--taxonomy-queue-inset, var(--tax-workspace-inset));
   }
+  :global(#neon-taxonomy-unmapped-sidebar) .queueViewport { max-block-size: none; }
 }
 .referenceOptions {
   border-block-start: 1px solid var(--tax-border);
@@ -65,12 +69,9 @@
 
 .queue, .examples { margin: 0; padding-inline-start: 17px; }
 .queueViewport {
-  max-block-size: 42rem;
-  max-block-size: clamp(12rem, 60dvh, 42rem);
+  max-block-size: 80vh;
+  max-block-size: 80dvh;
   overflow: auto;
-}
-@media (max-width: 680px) {
-  .queueViewport { max-block-size: min(42dvh, 22rem); }
 }
 .queueViewport:focus-visible { outline: 2px solid var(--tax-primary); outline-offset: -2px; }
 .queue {

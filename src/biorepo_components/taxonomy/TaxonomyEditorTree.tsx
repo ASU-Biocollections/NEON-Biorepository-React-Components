@@ -687,7 +687,7 @@ export default function TaxonomyEditorTree({
       {revealError && <p className={styles.error} role="alert">{revealError}</p>}
       <Box
         ref={tree}
-        className={sourceStyles.viewport}
+        className={styles.treeViewport}
         aria-busy={revealing || (!extraNodes.root && branches.root?.loading)}
         sx={(theme) => ({
           '--source-tree-primary': theme.palette.primary.main,

@@ -161,29 +161,35 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   useLayoutEffect(() => {
     const sidebar = sidebarTarget?.closest<HTMLElement>('[data-taxonomy-sidebar]');
     const toolbarElement = toolbar.current;
-    if (!sidebar || !toolbarElement) return undefined;
+    const workspaceElement = workspace.current;
+    if (!sidebarTarget || !sidebar || !toolbarElement) return undefined;
 
-    // The sidebar belongs to the portal shell. Keep its line and controls aligned with the editor panes.
-    const alignDivider = () => {
+    // The sidebar lives outside the editor grid. Align its header and scroll area with the panes.
+    const alignSidebar = () => {
       const toolbarBottom = toolbarElement.getBoundingClientRect().bottom;
       const offset = toolbarBottom - sidebar.getBoundingClientRect().top;
       sidebar.style.setProperty('--taxonomy-toolbar-offset', `${Math.max(0, offset)}px`);
-      if (workspace.current) {
-        const inset = workspace.current.getBoundingClientRect().top - toolbarBottom;
+      if (workspaceElement) {
+        const bounds = workspaceElement.getBoundingClientRect();
+        const inset = bounds.top - toolbarBottom;
         sidebar.style.setProperty('--taxonomy-queue-inset', `${Math.max(0, inset)}px`);
+        const height = bounds.bottom - sidebarTarget.getBoundingClientRect().top;
+        sidebar.style.setProperty('--taxonomy-queue-height', `${Math.max(0, height)}px`);
       }
     };
-    alignDivider();
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(alignDivider);
+    alignSidebar();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(alignSidebar);
     observer?.observe(toolbarElement);
+    if (workspaceElement) observer?.observe(workspaceElement);
     const content = toolbarElement.closest('[data-selenium="neon-page.content"]');
     if (content) observer?.observe(content);
-    window.addEventListener('resize', alignDivider);
+    window.addEventListener('resize', alignSidebar);
     return () => {
       observer?.disconnect();
-      window.removeEventListener('resize', alignDivider);
+      window.removeEventListener('resize', alignSidebar);
       sidebar.style.removeProperty('--taxonomy-toolbar-offset');
       sidebar.style.removeProperty('--taxonomy-queue-inset');
+      sidebar.style.removeProperty('--taxonomy-queue-height');
     };
   }, [sidebarTarget, inAssembly, error, notice, updateInProgress]);
 
@@ -670,7 +676,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   ) : null;
 
   return (
-    <div className={styles.editor}>
+    <div className={styles.editor} data-taxonomy-assembly={inAssembly || undefined}>
       <div ref={toolbar} className={`${styles.toolbar}${sidebarTarget ? ` ${styles.toolbarWithSidebar}` : ''}`}>
         <div
           ref={setToolbarTarget}
