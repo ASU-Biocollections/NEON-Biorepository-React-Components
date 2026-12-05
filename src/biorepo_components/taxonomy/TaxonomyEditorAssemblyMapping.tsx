@@ -203,8 +203,9 @@ export function ReferenceCoverage({
   const amount = coverageAmount(work);
   const percent = work?.total && work.completed !== undefined
     ? Math.max(0, Math.min(100, 100 * work.completed / work.total)) : undefined;
+  const found = coverage && (coverage.found ?? coverage.matched + coverage.ambiguous).toLocaleString();
   const matchDescription = coverage && coverage.total > 0
-    ? `${(coverage.found ?? coverage.matched + coverage.ambiguous).toLocaleString()} of ${coverage.total.toLocaleString()} unmapped names have a possible match in this reference.`
+    ? `${found} of ${coverage.total.toLocaleString()} unmapped names have a possible match in this reference.`
     : undefined;
   return (
     <div className={mappingStyles.referenceOptions}>
@@ -223,11 +224,7 @@ export function ReferenceCoverage({
       ) : coverage ? (
         <div className={mappingStyles.coverageSummary} role="status" title={matchDescription}>
           {coverage.total > 0 ? (
-            <>
-              <span>Found <strong>{coverage.percentage.toLocaleString()}%</strong></span>
-              {' '}
-              <span>of unmapped names</span>
-            </>
+            <>Contains <strong>{found} ({coverage.percentage.toLocaleString()}%)</strong> unmapped names</>
           ) : 'No unmapped names'}
         </div>
       ) : (
@@ -241,7 +238,7 @@ export function ReferenceCoverage({
       )}
       <FormControlLabel
         className={mappingStyles.referenceFilter}
-        label="Unmapped names only"
+        label="Show unmapped names only"
         disabled={!coverage}
         title={coverage ? undefined : 'The full reference is shown while unmapped names are checked.'}
         sx={{ m: 0, columnGap: 0.5, '& .MuiFormControlLabel-label': { fontSize: 'inherit', lineHeight: 1.15 } }}

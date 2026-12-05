@@ -726,6 +726,8 @@ export default function TaxonomyEditorTree({
     <>
       <Autocomplete
         freeSolo
+        autoHighlight={assembly}
+        openOnFocus={assembly}
         fullWidth
         size="small"
         clearText={assembly ? 'Clear taxon search' : 'Clear source taxon search'}
@@ -746,6 +748,11 @@ export default function TaxonomyEditorTree({
         }}
         onChange={(_, option) => {
           if (option && typeof option !== 'string') selectNode(option);
+          else if (assembly && option && query === null && selected !== undefined) {
+            setSearchOpen(false);
+            setRevealAttempt((count) => count + 1);
+            scrollToSelected(tree.current);
+          }
         }}
         renderInput={(params) => (
           <TextField
