@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { FormControlLabel, Switch } from '@mui/material';
 import { EditorDialog } from './TaxonomyEditorDialogs';
+import TaxonomyEditorNamePlaceholders from './TaxonomyEditorNamePlaceholders';
 import { messageFor, read, write } from './TaxonomyEditorApi';
 import type { EditorNode, Page, SourceDataset } from './TaxonomyEditorApi';
 import styles from './TaxonomyEditor.module.css';
@@ -390,6 +391,7 @@ export function AssemblyPendingNames({
         className={mappingStyles.queueViewport}
         role="region"
         aria-label="Unmapped name results"
+        aria-busy={loading}
         tabIndex={items.length ? 0 : undefined}
         onScroll={(event) => {
           if (typeof IntersectionObserver === 'undefined') loadNearBottom(event.currentTarget);
@@ -432,7 +434,7 @@ export function AssemblyPendingNames({
             })}
           </ul>
         )}
-        {loading && <p className={styles.muted} role="status">{items.length ? 'Loading more names…' : 'Loading unmapped names…'}</p>}
+        {loading && <TaxonomyEditorNamePlaceholders rows={items.length ? 3 : 5} className={styles.queuePlaceholders} />}
         {!loading && current?.error && (
           <div className={styles.actions}>
             <p className={styles.error} role="alert">{current.error}</p>

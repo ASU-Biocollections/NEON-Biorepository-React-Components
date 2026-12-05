@@ -7,10 +7,11 @@ import AccountTree from '@mui/icons-material/AccountTree';
 import Cancel from '@mui/icons-material/Cancel';
 import MergeType from '@mui/icons-material/MergeType';
 import PlayArrow from '@mui/icons-material/PlayArrow';
-import { Autocomplete, Box, CircularProgress, TextField } from '@mui/material';
+import { Autocomplete, Box, TextField } from '@mui/material';
 import { alpha, getContrastRatio } from '@mui/material/styles';
 import { messageFor, referenceTaxonDragType } from './TaxonomyEditorApi';
 import type { AssemblyNodeSource, EditorNode, NodeProvider, Page } from './TaxonomyEditorApi';
+import TaxonomyEditorNamePlaceholders from './TaxonomyEditorNamePlaceholders';
 import styles from './TaxonomyEditor.module.css';
 import sourceStyles from './TaxonomyEditorSourceTree.module.css';
 
@@ -187,15 +188,6 @@ function scrollToSelected(root: HTMLDivElement | null) {
   else if (row.bottom > pane.bottom) root.scrollTop += row.bottom - pane.bottom;
 }
 
-function SourceTreeStatus({ children }: { children: ReactNode }) {
-  return (
-    <Box className={styles.muted} role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-      <CircularProgress size={14} aria-hidden="true" />
-      {children}
-    </Box>
-  );
-}
-
 function assemblySelection() {
   const tid = new URLSearchParams(window.location.search).get('tid');
   return tid && /^[1-9]\d*$/.test(tid) ? tid : undefined;
@@ -326,6 +318,9 @@ export default function TaxonomyEditorTree({
   const tree = useRef<HTMLDivElement>(null);
   const term = query?.trim() ?? '';
   const matching = result?.search === search && result.term === term ? result : undefined;
+  const searching = term.length >= 2 && !matching;
+  const treeBusy = revealing || (!branches.root?.page && !branches.root?.error && !extraNodes.root)
+    || Object.values(branches).some((branch) => branch.loading);
   const focusedName = selectedName ?? (selectedNode?.id === selected ? selectedNode?.name : undefined) ?? '';
 
   const setBranch = useCallback((key: string, branch: Branch) => {
@@ -579,9 +574,12 @@ export default function TaxonomyEditorTree({
     const branch = branches[key];
     const page = branch?.page;
     const extra = extraNodes[key];
+    if (parent === null && revealing) {
+      return <TaxonomyEditorNamePlaceholders rows={5} className={styles.treePlaceholders} />;
+    }
     if (!page && !branch?.error && !extra) {
       return parent === null || branch?.loading
-        ? <div className={styles.muted} role="status">Loading…</div>
+        ? <TaxonomyEditorNamePlaceholders rows={parent === null ? 5 : 3} className={styles.treePlaceholders} />
         : <button type="button" className={styles.button} onClick={() => void loadPage(parent)}>Load names</button>;
     }
 
@@ -656,28 +654,22 @@ export default function TaxonomyEditorTree({
           </ul>
         )}
         {page && !nodes.length && !branch?.error && <p className={styles.muted}>No taxa to display.</p>}
-        {(branch?.error || (page ? page.offset < page.total : extra)) && (
-          <button
-            type="button"
-            className={styles.button}
-            disabled={branch?.loading}
-            onClick={() => void loadPage(parent)}
-          >
-            {branch?.loading ? 'Loading…' : branch?.error ? 'Retry' : 'More names'}
-          </button>
-        )}
+        {branch?.loading
+          ? <TaxonomyEditorNamePlaceholders rows={2} className={styles.treePlaceholders} />
+          : (branch?.error || (page ? page.offset < page.total : extra)) && (
+            <button type="button" className={styles.button} onClick={() => void loadPage(parent)}>
+              {branch?.error ? 'Retry' : 'More names'}
+            </button>
+          )}
       </>
     );
   }
 
   const status = (
     <>
-      {term.length >= 2 && (matching
-        ? matching.error
-          ? <span className={styles.error} role="alert">{matching.error}</span>
-          : !matching.items.length && <span className={styles.muted} role="status">No matching taxa.</span>
-        : <SourceTreeStatus>Searching {assembly ? 'Assembly' : 'reference'} names…</SourceTreeStatus>)}
-      {revealing && <SourceTreeStatus>Opening {assembly ? 'Assembly' : 'reference'} branch…</SourceTreeStatus>}
+      {term.length >= 2 && matching && (matching.error
+        ? <span className={styles.error} role="alert">{matching.error}</span>
+        : !matching.items.length && <span className={styles.muted} role="status">No matching taxa.</span>)}
       {revealError && <span className={styles.error} role="alert">{revealError}</span>}
     </>
   );
@@ -690,6 +682,8 @@ export default function TaxonomyEditorTree({
         size="small"
         clearText={assembly ? 'Clear taxon search' : 'Clear source taxon search'}
         clearIcon={<Cancel sx={{ fontSize: 14 }} />}
+        loading={searching}
+        loadingText={<TaxonomyEditorNamePlaceholders rows={3} />}
         options={matching?.items ?? []}
         open={searchOpen}
         onOpen={() => setSearchOpen(true)}
@@ -711,7 +705,11 @@ export default function TaxonomyEditorTree({
             placeholder="Find taxon"
             slotProps={{
               ...params.slotProps,
-              htmlInput: { ...params.slotProps.htmlInput, 'aria-label': assembly ? 'Find taxon' : 'Find a source taxon' },
+              htmlInput: {
+                ...params.slotProps.htmlInput,
+                'aria-label': assembly ? 'Find taxon' : 'Find a source taxon',
+                'aria-busy': searching,
+              },
             }}
           />
         )}
@@ -730,7 +728,7 @@ export default function TaxonomyEditorTree({
       <Box
         ref={tree}
         className={styles.treeViewport}
-        aria-busy={revealing || (!extraNodes.root && branches.root?.loading)}
+        aria-busy={treeBusy}
         sx={(theme) => ({
           '--source-tree-primary': theme.palette.primary.main,
           '--source-tree-selection': alpha(theme.palette.primary.main, 0.13),

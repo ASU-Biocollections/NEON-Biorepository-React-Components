@@ -204,6 +204,13 @@
   overflow: auto;
 }
 
+.namePlaceholders { align-items: center; display: grid; grid-auto-rows: 28px; }
+.treePlaceholders { padding-inline-start: min(42px, 20%); }
+.queuePlaceholders { grid-auto-rows: 36px; padding-inline: 7px; }
+@media (prefers-reduced-motion: reduce) {
+  .namePlaceholders :global(.MuiSkeleton-root) { animation: none; }
+}
+
 .sectionHeading {
   align-items: center;
   display: flex;
