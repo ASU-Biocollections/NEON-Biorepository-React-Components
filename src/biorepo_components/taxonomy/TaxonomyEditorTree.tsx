@@ -748,10 +748,12 @@ export default function TaxonomyEditorTree({
         }}
         onChange={(_, option) => {
           if (option && typeof option !== 'string') selectNode(option);
-          else if (assembly && option && query === null && selected !== undefined) {
-            setSearchOpen(false);
-            setRevealAttempt((count) => count + 1);
-            scrollToSelected(tree.current);
+          else if (assembly && option) {
+            if (query === null && selected !== undefined) {
+              setSearchOpen(false);
+              setRevealAttempt((count) => count + 1);
+              scrollToSelected(tree.current);
+            } else if (matching?.items[0]) selectNode(matching.items[0]);
           }
         }}
         renderInput={(params) => (
