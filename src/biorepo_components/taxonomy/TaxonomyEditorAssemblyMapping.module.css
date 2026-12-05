@@ -88,15 +88,14 @@
 }
 .queueViewport:focus-visible { outline: 2px solid var(--tax-primary); outline-offset: -2px; }
 .queue {
-  display: grid;
-  gap: 4px;
   list-style: none;
   padding: 0;
 }
 .queue li { list-style: none; min-inline-size: 0; }
+.queue li + li { border-block-start: 1px solid var(--tax-border); }
 .queue .queueName {
-  background: var(--tax-paper);
-  border-color: var(--tax-border);
+  border: 0;
+  border-radius: 0;
   display: grid;
   font-size: 13px;
   gap: 3px;
@@ -104,19 +103,10 @@
   padding: 6px 7px;
   width: 100%;
 }
-.queue .queueName:hover { background: var(--tax-low); border-color: #a5cbe5; }
-.queue .queueName[aria-pressed='true'] { background: #e6f1fa; border-color: #a5cbe5; }
+.queue .queueName:focus-visible { outline-offset: -2px; }
 .queueLabel { font-weight: 600; }
 .queueLabel > span { font-weight: 400; }
-.queueOrigin, .queueDetail { color: var(--tax-muted); font-size: 11px; }
-.queueOrigin { align-items: center; display: flex; flex-wrap: wrap; gap: 2px 5px; }
-.neonOrigin {
-  background: #edf4fb;
-  border-radius: 3px;
-  color: var(--tax-primary);
-  font-weight: 600;
-  padding: 1px 4px;
-}
+.queueDetail { color: var(--tax-muted); font-size: 11px; }
 .queueSentinel { block-size: 1px; }
 
 .rules {

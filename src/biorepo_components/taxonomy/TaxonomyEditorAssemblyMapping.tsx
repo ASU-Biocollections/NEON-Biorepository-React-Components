@@ -400,15 +400,18 @@ export function AssemblyPendingNames({
             {items.map((name) => {
               // Live queue rows identify NEON entries by ID; scanned rows also include their kind.
               const fromNeon = name.kind === 'neon' || (typeof name.id === 'string' && name.id.startsWith('neon:'));
-              const neonCode = [name.group?.replaceAll('_', ' '), name.code ?? name.taxonCode].filter(Boolean).join(' · ');
-              const records: string[] = [];
+              const sources: string[] = [];
+              if (fromNeon) {
+                const neonCode = [name.group?.replaceAll('_', ' '), name.code ?? name.taxonCode].filter(Boolean).join(' · ');
+                sources.push(neonCode ? `NEON taxonomy (${neonCode})` : 'NEON taxonomy');
+              }
               if (name.occurrenceCount) {
-                records.push(`${name.occurrenceCount.toLocaleString()} ${name.occurrenceCount === 1 ? 'occurrence' : 'occurrences'}`);
+                sources.push(`${name.occurrenceCount.toLocaleString()} ${name.occurrenceCount === 1 ? 'occurrence' : 'occurrences'}`);
               }
               if (name.determinationCount) {
-                records.push(`${name.determinationCount.toLocaleString()} ${name.determinationCount === 1 ? 'determination' : 'determinations'}`);
+                sources.push(`${name.determinationCount.toLocaleString()} ${name.determinationCount === 1 ? 'determination' : 'determinations'}`);
               }
-              if (name.kind === 'sample') records.push('Sample');
+              if (name.kind === 'sample') sources.push('Sample');
               return (
                 <li key={name.id}>
                   <button
@@ -421,13 +424,7 @@ export function AssemblyPendingNames({
                       {name.name}
                       {name.author && <span className={styles.author}> {name.author}</span>}
                     </span>
-                    {(fromNeon || neonCode) && (
-                      <span className={mappingStyles.queueOrigin}>
-                        {fromNeon && <span className={mappingStyles.neonOrigin}>NEON taxonomy</span>}
-                        {neonCode && <span>{neonCode}</span>}
-                      </span>
-                    )}
-                    {records.length > 0 && <span className={mappingStyles.queueDetail}>{records.join(' · ')}</span>}
+                    {sources.length > 0 && <span className={mappingStyles.queueDetail}>{sources.join(' · ')}</span>}
                     {name.reason && <span className={mappingStyles.queueDetail}>{name.reason}</span>}
                   </button>
                 </li>
