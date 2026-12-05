@@ -6,6 +6,8 @@ export interface NodeProvider {
 
 export interface AssemblyNodeSource extends NodeProvider {
   title: string;
+  savedLabel?: string;
+  storedLabel?: string;
   sourceNodeId?: string;
   mode?: 'attach' | 'union' | 'merge';
   sectorRoot?: boolean;

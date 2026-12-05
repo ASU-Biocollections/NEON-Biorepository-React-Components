@@ -51,7 +51,10 @@ interface TreeProps {
   statusTarget?: HTMLElement | null;
   beforeNodes?: ReactNode;
   assembly?: boolean;
-  assemblySourceLabels?: ReadonlyMap<string, Pick<SourceDataset, 'label' | 'alias'>>;
+  assemblySourceLabels?: {
+    labels: ReadonlyMap<string, Pick<SourceDataset, 'label' | 'alias'>>;
+    loading: boolean;
+  };
   onSelect: (node: EditorNode) => void;
   onDragNode?: (event: DragEvent<HTMLButtonElement>, node: EditorNode) => void;
   onMapNode?: (node: EditorNode) => void;
@@ -176,10 +179,13 @@ function TaxonProvenance({ node, assembly, assemblySourceLabels, onOpenAssemblyS
   if (assembly) {
     const source = node.assemblySource;
     if (!source) return null;
-    const dataset = assemblySourceLabels?.get(source.datasetKey);
+    const savedLabel = source.savedLabel?.trim();
+    const dataset = assemblySourceLabels?.labels.get(source.datasetKey);
+    if (!savedLabel && !dataset && assemblySourceLabels?.loading) return null;
     const labelIsFallback = source.label === source.datasetKey || source.label === `ChecklistBank dataset ${source.datasetKey}`;
-    const title = dataset?.label ?? source.title;
-    const label = dataset?.alias?.trim() || (labelIsFallback && title ? title : source.label);
+    const title = savedLabel ? source.title : dataset?.label ?? source.title;
+    const label = savedLabel || dataset?.alias?.trim() || source.storedLabel?.trim()
+      || (labelIsFallback && title ? title : source.label);
     return (
       <span className={sourceStyles.sourceTag}>
         <span aria-hidden="true">•</span>

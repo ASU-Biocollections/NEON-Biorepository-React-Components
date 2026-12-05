@@ -147,7 +147,9 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [reference, setReference] = useState(referenceLocation);
   const [referenceDatasets, setReferenceDatasets] = useState<Record<string, SourceDataset>>({});
   const [sourceNode, setSourceNode] = useState<EditorNode>();
-  const [referenceSources, setReferenceSources] = useState<SourceDataset[]>();
+  const [referenceSourceRead, setReferenceSourceRead] = useState<{
+    apiUrl: string; revision: number; items: SourceDataset[];
+  }>();
   const [chooseDefaultReference, setChooseDefaultReference] = useState(true);
   const [onlyUnmapped, setOnlyUnmapped] = useState(true);
   const [pendingName, setPendingName] = useState<PendingAssemblyName>();
@@ -194,6 +196,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const brokenSynonymsTotal = brokenSynonymsRead?.data?.total ?? 0;
   const updateInProgress = !!running;
   const { datasetKey, sourceNodeId: sourceRootId } = reference;
+  const referenceSources = referenceSourceRead?.apiUrl === apiUrl ? referenceSourceRead.items : undefined;
+  const referenceSourcesLoading = !referenceSources || referenceSourceRead?.revision !== revision;
   const knownDataset = datasetKey ? referenceDatasets[datasetKey]
     ?? referenceSources?.find((dataset) => dataset.datasetKey === datasetKey)
     ?? sectors?.find((dataset) => dataset.datasetKey === datasetKey) : undefined;
@@ -203,11 +207,11 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const assemblySourceLabels = useMemo(() => {
     const labels = new Map<string, Pick<SourceDataset, 'label' | 'alias'>>();
     const sources = (referenceSources ?? []).flatMap((source) => source.releases?.length ? source.releases : [source]);
-    for (const { datasetKey: key, label, alias } of [...Object.values(referenceDatasets), ...sources]) {
+    for (const { datasetKey: key, label, alias } of sources) {
       if (label && label !== key && label !== `ChecklistBank dataset ${key}`) labels.set(key, { label, alias });
     }
-    return labels;
-  }, [referenceDatasets, referenceSources]);
+    return { labels, loading: referenceSourcesLoading };
+  }, [referenceSources, referenceSourcesLoading]);
   const referenceCoverage = useReferenceCoverage(apiUrl, csrfToken, inAssembly ? datasetKey : undefined, queueRevision);
   const scanRunId = referenceCoverage.data?.runId;
   const filteredRunId = inAssembly && onlyUnmapped ? scanRunId : undefined;
@@ -344,9 +348,14 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     read<Page<SourceDataset>>(apiUrl, 'assembly-reference-sources', {}, { signal: controller.signal })
       .then(({ items }) => {
         if (controller.signal.aborted) return;
-        setReferenceSources(items);
+        setReferenceSourceRead({ apiUrl, revision, items });
       })
-      .catch(() => {});
+      .catch(() => {
+        if (controller.signal.aborted) return;
+        setReferenceSourceRead((current) => ({
+          apiUrl, revision, items: current?.apiUrl === apiUrl ? current.items : [],
+        }));
+      });
     return () => controller.abort();
   }, [apiUrl, inAssembly, revision]);
 
