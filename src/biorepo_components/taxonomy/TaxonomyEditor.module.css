@@ -62,17 +62,6 @@
   min-width: 0;
 }
 
-.toolbarWithMappingAction {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-}
-.toolbarWithMappingAction .toolbarActions {
-  align-items: center;
-  gap: 4px 12px;
-  max-inline-size: 100%;
-}
-.toolbarWithMappingAction .toolbarNavigation { margin-inline-start: auto; max-inline-size: 100%; }
 .treeStatuses {
   align-items: center;
   display: flex;

@@ -150,11 +150,6 @@ export function useReferenceCoverage(apiUrl: string, csrfToken: string, datasetK
     });
   }
 
-  function accept(result: ReferenceScan) {
-    setResults((current) => (current[key]?.runId === result.runId
-      ? { ...current, [key]: result } : current));
-  }
-
   function reload(nextQueueRevision: number) {
     if (!data || !datasetKey) return;
     const request = prepareReferenceCoverage(apiUrl, csrfToken, datasetKey, data.runId);
@@ -162,7 +157,7 @@ export function useReferenceCoverage(apiUrl: string, csrfToken: string, datasetK
     void request.response.catch(() => {});
   }
 
-  return { data, loading: !!datasetKey && !data && !error, work: progress?.key === key ? progress.work : undefined, error, retry, accept, reload };
+  return { data, loading: !!datasetKey && !data && !error, work: progress?.key === key ? progress.work : undefined, error, retry, reload };
 }
 
 const coveragePhases = {
@@ -481,6 +476,7 @@ export interface AssemblyDrop {
   mode: SectorMode;
   scanRunId?: number;
   queueId?: string;
+  unmappedName?: string;
 }
 
 export interface SavedAssemblySector {
@@ -633,11 +629,12 @@ export function AssemblySectorDialog({
   }
 
   return (
-    <EditorDialog title="Map reference branch" onClose={onClose} busy={applying}>
+    <EditorDialog title={queueId ? 'Map unmapped name' : 'Map reference branch'} onClose={onClose} busy={applying}>
       <div className={styles.form}>
+        {drop.unmappedName && <p>Unmapped name · <strong>{drop.unmappedName}</strong></p>}
         <p><strong>{drop.node.name}</strong> · {dataset.label}</p>
-        <p>Assembly target · {drop.targetName ?? (targetTid ? `Taxon ${targetTid}` : 'Assembly root')}</p>
-        <fieldset className={mappingStyles.rules}>
+        {!queueId && <p>Assembly target · {drop.targetName ?? (targetTid ? `Taxon ${targetTid}` : 'Assembly root')}</p>}
+        {!queueId && <fieldset className={mappingStyles.rules}>
           <legend>Sector rule</legend>
           {(Object.entries(sectorRules) as [SectorMode, string][]).map(([rule, description]) => (
             <label key={rule}>
@@ -656,7 +653,7 @@ export function AssemblySectorDialog({
               <span><strong>{rule[0].toUpperCase()}{rule.slice(1)}</strong> · {description}</span>
             </label>
           ))}
-        </fieldset>
+        </fieldset>}
         {!current && !reference?.error && <p className={styles.muted} role="status">Preparing placement…</p>}
         {(reference?.error || current?.error || error) && (
           <p className={styles.error} role="alert">{error || current?.error || reference?.error}</p>
@@ -694,7 +691,7 @@ export function AssemblySectorDialog({
         )}
         <div className={styles.actions}>
           <button type="button" className={styles.primary} disabled={!canApply} onClick={apply}>
-            {applying ? 'Applying…' : 'Apply classification'}
+            {applying ? 'Applying…' : queueId ? 'Apply mapping' : 'Apply classification'}
           </button>
           <button type="button" className={styles.button} disabled={applying} onClick={onClose}>Cancel</button>
         </div>
