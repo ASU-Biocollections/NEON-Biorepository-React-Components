@@ -35,7 +35,7 @@ type TreeNode = EditorNode & { nameStatus?: string; suggestion?: string; lineage
 type AssemblyNode = TreeNode & { id: string; childCount?: number };
 type AssemblySuggestion = Omit<TreeNode, 'id' | 'lineage'> & { usageId: string; lineage?: AssemblyNode[] };
 type ChildPage = Page<TreeNode> & { countsPending?: boolean };
-type ChildCounts = Pick<EditorNode, 'hasChildren' | 'terminalTaxonCount'>;
+type ChildCounts = Pick<EditorNode, 'terminalTaxonCount'>;
 type ProviderContext = { parent?: string; lineageId?: string };
 
 interface TreeProps {
@@ -345,6 +345,8 @@ export default function TaxonomyEditorTree({
   const [extraNodes, setExtraNodes] = useState<Record<string, TreeNode>>({});
   const [providersById, setProvidersById] = useState<Map<string, NodeProvider[]>>(new Map());
   const requestedProviders = useRef(new Set<string>());
+  const [countsById, setCountsById] = useState<Record<string, ChildCounts>>({});
+  const requestedCounts = useRef(new Set<NodeId>());
   const mounted = useRef(false);
   const [selectedNode, setSelectedNode] = useState<EditorNode>();
   const [query, setQuery] = useState<string | null>(null);
@@ -394,6 +396,22 @@ export default function TaxonomyEditorTree({
     }).catch(() => ids.forEach((id) => requestedProviders.current.delete(id)));
   }, [loadProviders]);
 
+  const hydrateCounts = useCallback((nodes: TreeNode[]) => {
+    if (!loadChildCounts) return;
+    const ids = nodes.filter((node) => node.hasChildren && node.terminalTaxonCount === undefined
+      && !requestedCounts.current.has(node.id)).map((node) => node.id);
+    const currentGeneration = generation.current;
+    for (let offset = 0; offset < ids.length; offset += pageSize) {
+      const batch = ids.slice(offset, offset + pageSize);
+      batch.forEach((id) => requestedCounts.current.add(id));
+      void loadChildCounts(batch).then((counts) => {
+        if (currentGeneration === generation.current) setCountsById((current) => ({ ...current, ...counts }));
+      }).catch(() => {
+        if (currentGeneration === generation.current) batch.forEach((id) => requestedCounts.current.delete(id));
+      });
+    }
+  }, [loadChildCounts]);
+
   const loadPage = useCallback((parent: NodeId | null) => {
     requestedParents.current.add(parent);
     const key = branchKey(parent);
@@ -416,17 +434,7 @@ export default function TaxonomyEditorTree({
         };
         setBranch(key, { page: next });
         hydrateProviders(page.items, { parent: parent === null ? undefined : String(parent) });
-        if (page.countsPending && loadChildCounts) {
-          const ids = page.items.filter((node) => node.hasChildren === undefined).map((node) => node.id);
-          if (ids.length) {
-            void loadChildCounts(ids).then((counts) => {
-              const branch = branchCache.current[key];
-              if (currentGeneration !== generation.current || !branch?.page) return;
-              const detailed = branch.page.items.map((node) => ({ ...node, ...counts[node.id] }));
-              setBranch(key, { ...branch, page: { ...branch.page, items: detailed } });
-            }).catch(() => {});
-          }
-        }
+        if (page.countsPending) hydrateCounts(page.items);
         return next;
       })
       .catch((error) => {
@@ -440,7 +448,7 @@ export default function TaxonomyEditorTree({
       });
     pendingPages.current.set(key, request);
     return request;
-  }, [hydrateProviders, loadChildCounts, loadChildren, setBranch]);
+  }, [hydrateCounts, hydrateProviders, loadChildren, setBranch]);
 
   useEffect(() => {
     openBranches.current = open;
@@ -449,6 +457,7 @@ export default function TaxonomyEditorTree({
   useEffect(() => {
     setBranches({});
     setExtraNodes({});
+    setCountsById({});
     // A revealed lineage opens its ancestors without requesting their sibling pages.
     for (const parent of requestedParents.current) {
       if (parent === null || openBranches.current.has(parent)) void loadPage(parent);
@@ -456,6 +465,7 @@ export default function TaxonomyEditorTree({
     return () => {
       generation.current += 1;
       pendingPages.current.clear();
+      requestedCounts.current.clear();
       branchCache.current = {};
     };
   }, [dataVersion, loadPage]);
@@ -584,7 +594,8 @@ export default function TaxonomyEditorTree({
     const lineage = Object.values(extraNodes);
     const terminal = lineage.at(-1);
     if (terminal) hydrateProviders(lineage, { lineageId: String(terminal.id) });
-  }, [extraNodes, hydrateProviders]);
+    hydrateCounts(lineage);
+  }, [extraNodes, hydrateCounts, hydrateProviders]);
 
   function selectNode(node: TreeNode, lineage = node.lineage) {
     if (lineage) pinLineage(lineage);
@@ -663,10 +674,11 @@ export default function TaxonomyEditorTree({
             {nodes.filter(({ id }) => !ancestors.some((ancestor) => ancestor.id === id)).map((node) => {
               const childKey = branchKey(node.id);
               const childPage = branches[childKey]?.page;
-              const unknownChildren = (assembly || node === extra) && node.hasChildren === undefined && !childPage;
+              const unknownChildren = !assembly && node === extra && node.hasChildren === undefined && !childPage;
               const hasChildren = node.hasChildren || extraNodes[childKey] !== undefined || (childPage?.total ?? 0) > 0;
               const expandable = open.has(node.id) || hasChildren || unknownChildren;
               const lineage = [...ancestors, node];
+              const terminalCount = node.terminalTaxonCount ?? countsById[node.id]?.terminalTaxonCount;
               return (
               <li key={node.id}>
                 <div
@@ -699,8 +711,8 @@ export default function TaxonomyEditorTree({
                       onKeyDown={assembly ? (event) => navigateAssemblyRows(event, node, parent, expandable) : undefined}
                     >
                       <TaxonName node={node} italicize scientificNameClass={sourceStyles.scientificName} rankSeparator=":" nameStatus={node.nameStatus} />
-                      {!!node.terminalTaxonCount && (
-                        <span> · {node.terminalTaxonCount.toLocaleString()} {node.terminalTaxonCount === 1 ? 'taxon' : 'taxa'}</span>
+                      {!!terminalCount && (
+                        <span> · {terminalCount.toLocaleString()} {terminalCount === 1 ? 'taxon' : 'taxa'}</span>
                       )}
                     </button>
                     <TaxonProvenance
