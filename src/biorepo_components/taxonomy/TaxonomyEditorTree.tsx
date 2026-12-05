@@ -669,8 +669,8 @@ export default function TaxonomyEditorTree({
     } else if (!node || branch?.page) return null;
 
     const scope = node ? `children of ${node.name}` : 'top-level names';
-    const label = branch?.error ? 'Retry' : 'Show children';
-    const description = branch?.error ? `Retry loading ${scope}` : `Show ${scope}`;
+    const label = branch?.error ? 'Retry' : 'Show all children';
+    const description = branch?.error ? `Retry loading ${scope}` : `Show all ${scope}`;
     return (
       <button
         type="button"
