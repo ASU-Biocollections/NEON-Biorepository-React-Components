@@ -1,6 +1,8 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, {
+  useCallback, useEffect, useLayoutEffect, useRef, useState,
+} from 'react';
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import AccountTree from '@mui/icons-material/AccountTree';
@@ -196,13 +198,11 @@ function nameForOption(node: TreeNode) {
   return node.suggestion ?? [node.name, node.author].filter(Boolean).join(' ');
 }
 
-function scrollToSelected(root: HTMLDivElement | null) {
-  const selected = root?.querySelector('button[aria-pressed="true"]');
-  if (!root || !selected) return;
+function centerTreeNode(root: HTMLDivElement | null, node = root?.querySelector('button[aria-pressed="true"]')) {
+  if (!root || !node || !root.contains(node)) return;
   const pane = root.getBoundingClientRect();
-  const row = selected.getBoundingClientRect();
-  if (row.top < pane.top) root.scrollTop += row.top - pane.top;
-  else if (row.bottom > pane.bottom) root.scrollTop += row.bottom - pane.bottom;
+  const row = node.getBoundingClientRect();
+  root.scrollTop += row.top + row.height / 2 - (pane.top + root.clientTop + root.clientHeight / 2);
 }
 
 function assemblySelection() {
@@ -346,6 +346,7 @@ export default function TaxonomyEditorTree({
   const revealSequence = useRef(0);
   const lineageSource = useRef({ loadLineage, dataVersion });
   const tree = useRef<HTMLDivElement>(null);
+  const openingBranch = useRef<{ id: NodeId; button: HTMLButtonElement } | undefined>(undefined);
   const term = query?.trim() ?? '';
   const matching = result?.search === search && result.term === term ? result : undefined;
   const searching = term.length >= 2 && !matching;
@@ -545,9 +546,17 @@ export default function TaxonomyEditorTree({
     };
   }, [dataVersion, loadLineage, loadPage, pinLineage, revealAttempt, selected, selectedLineage]);
 
-  useEffect(() => {
-    if (!revealing) scrollToSelected(tree.current);
+  useLayoutEffect(() => {
+    openingBranch.current = undefined;
+    if (!revealing) centerTreeNode(tree.current);
   }, [extraNodes, revealing, selected]);
+
+  useLayoutEffect(() => {
+    const opening = openingBranch.current;
+    if (!opening) return;
+    if (open.has(opening.id)) centerTreeNode(tree.current, opening.button);
+    if (!branches[branchKey(opening.id)]?.loading) openingBranch.current = undefined;
+  }, [branches, open]);
 
   useEffect(() => {
     const lineage = Object.values(extraNodes);
@@ -564,14 +573,16 @@ export default function TaxonomyEditorTree({
     onSelect(node);
   }
 
-  function toggle(node: EditorNode) {
+  function toggle(node: EditorNode, button: HTMLButtonElement) {
     const key = branchKey(node.id);
     if (open.has(node.id)) {
       // An explicit collapse takes precedence over a search reveal still in progress.
+      if (openingBranch.current?.id === node.id) openingBranch.current = undefined;
       revealSequence.current += 1;
       setRevealing(false);
       setOpen((current) => new Set([...current].filter((id) => id !== node.id)));
     } else {
+      openingBranch.current = { id: node.id, button };
       setOpen((current) => new Set([...current, node.id]));
       if (!branchCache.current[key]?.page) void loadPage(node.id);
     }
@@ -593,10 +604,10 @@ export default function TaxonomyEditorTree({
     const current = event.currentTarget;
     if (event.key === 'ArrowLeft' && open.has(node.id)) {
       event.preventDefault();
-      toggle(node);
+      toggle(node, current);
     } else if (event.key === 'ArrowRight' && expandable) {
       event.preventDefault();
-      if (!open.has(node.id)) toggle(node);
+      if (!open.has(node.id)) toggle(node, current);
       else current.closest('li')?.querySelector<HTMLButtonElement>(`.${sourceStyles.branch} button[data-taxon-id]`)?.focus();
     } else if (['ArrowDown', 'ArrowUp', 'ArrowLeft'].includes(event.key)) {
       event.preventDefault();
@@ -647,7 +658,7 @@ export default function TaxonomyEditorTree({
                       className={sourceStyles.caretButton}
                       aria-expanded={open.has(node.id)}
                       aria-label={`${open.has(node.id) ? 'Collapse' : 'Expand'} ${node.name}`}
-                      onClick={() => toggle(node)}
+                      onClick={(event) => toggle(node, event.currentTarget)}
                     >
                       <svg aria-hidden="true" viewBox="0 0 10 10" className={sourceStyles.caret}>
                         <path d="M3 2L7 5L3 8Z" fill="currentColor" />
@@ -760,7 +771,7 @@ export default function TaxonomyEditorTree({
               const lineage = Object.values(extraNodes);
               if (lineage.at(-1)?.id === selected) pinLineage(lineage);
               else setRevealAttempt((count) => count + 1);
-              scrollToSelected(tree.current);
+              centerTreeNode(tree.current);
             } else if (matching?.items[0]) selectNode(matching.items[0]);
           }
         }}
