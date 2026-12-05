@@ -413,6 +413,9 @@ export function AssemblyPendingNames({
         {items.length > 0 && (
           <ul className={mappingStyles.queue}>
             {items.map((name) => {
+              // Older scans may not include the cleaned reference name.
+              const label = name.referenceName ?? name.name.replace(/^(\p{L}[\p{L}-]*)\s+sp\.$/iu, '$1');
+              const fullName = label === name.name ? null : [name.name, name.author].filter(Boolean).join(' ');
               // Live queue rows identify NEON entries by ID; scanned rows also include their kind.
               const fromNeon = name.kind === 'neon' || (typeof name.id === 'string' && name.id.startsWith('neon:'));
               const sources: string[] = [];
@@ -436,9 +439,10 @@ export function AssemblyPendingNames({
                     onClick={() => onSelect(name)}
                   >
                     <span className={mappingStyles.queueLabel}>
-                      {name.name}
-                      {name.author && <span className={styles.author}> {name.author}</span>}
+                      {label}
+                      {!fullName && name.author && <span className={styles.author}> {name.author}</span>}
                     </span>
+                    {fullName && <span className={mappingStyles.queueDetail}>Full name: {fullName}</span>}
                     {sources.length > 0 && <span className={mappingStyles.queueDetail}>{sources.join(' · ')}</span>}
                     {!!name.qualifiers?.length && (
                       <span className={mappingStyles.queueDetail}>Identification qualifiers: {name.qualifiers.join(', ')}</span>
