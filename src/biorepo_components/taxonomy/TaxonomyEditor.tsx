@@ -6,6 +6,7 @@ import React, {
 import type { DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import Close from '@mui/icons-material/Close';
+import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import IconButton from '@mui/material/IconButton';
 import {
   isNeonGroupBatch, messageFor, read, readTaxon, referenceTaxonDragType, write, NEON_ALL_GROUPS, NEON_SELECTED_GROUPS,
@@ -157,7 +158,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     ?? referenceSources?.find((dataset) => dataset.datasetKey === datasetKey)
     ?? sectors?.find((dataset) => dataset.datasetKey === datasetKey) : undefined;
   const sourceDataset = useMemo(() => datasetKey
-    ? knownDataset ?? { datasetKey, label: `ChecklistBank dataset ${datasetKey}` }
+    ? knownDataset ?? { datasetKey, label: `ChecklistBank Dataset ${datasetKey}` }
     : undefined, [datasetKey, knownDataset]);
   const referenceCoverage = useReferenceCoverage(apiUrl, csrfToken, inAssembly ? datasetKey : undefined, queueRevision);
   const scanRunId = referenceCoverage.data?.runId;
@@ -873,18 +874,9 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   ref={referenceHeading}
                   className={sourceDataset ? `${styles.sectionHeading} ${styles.referenceHeading}` : styles.sectionHeading}
                 >
-                  <h2 className={styles.panelTitle} title={sourceDataset?.label}>{sourceDataset?.label ?? 'Source taxonomy'}</h2>
-                  {sourceDataset && (
-                    <>
-                      <ReferenceCoverage
-                        coverage={referenceCoverage.data}
-                        loading={referenceCoverage.loading}
-                        work={referenceCoverage.work}
-                        error={referenceCoverage.error}
-                        onRetry={referenceCoverage.retry}
-                        filtered={onlyUnmapped}
-                        onFilter={setOnlyUnmapped}
-                      />
+                  <div className={styles.referenceTitle}>
+                    <h2 className={styles.panelTitle} title={sourceDataset?.label}>{sourceDataset?.label ?? 'Source Taxonomy'}</h2>
+                    {sourceDataset && (
                       <a
                         className={styles.referenceLink}
                         href={`https://www.checklistbank.org/dataset/${encodeURIComponent(sourceDataset.datasetKey)}`}
@@ -892,9 +884,21 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                         rel="noreferrer"
                         aria-label={`View ${sourceDataset.label} on ChecklistBank`}
                       >
-                        Source
+                        <VisibilityOutlined fontSize="inherit" />
+                        source
                       </a>
-                    </>
+                    )}
+                  </div>
+                  {sourceDataset && (
+                    <ReferenceCoverage
+                      coverage={referenceCoverage.data}
+                      loading={referenceCoverage.loading}
+                      work={referenceCoverage.work}
+                      error={referenceCoverage.error}
+                      onRetry={referenceCoverage.retry}
+                      filtered={onlyUnmapped}
+                      onFilter={setOnlyUnmapped}
+                    />
                   )}
                 </div>
               </header>

@@ -205,7 +205,7 @@ export function ReferenceCoverage({
   return (
     <div className={mappingStyles.referenceOptions}>
       {loading ? (
-        <div className={mappingStyles.coverageProgress}>
+        <div className={mappingStyles.coverageProgress} title={amount ? `${phase} ${amount}` : phase}>
           <div className={mappingStyles.coveragePhase}>
             <span className={styles.muted} role="status">{phase}</span>
             {amount && <span className={styles.muted}>{amount}</span>}
@@ -218,7 +218,7 @@ export function ReferenceCoverage({
         </div>
       ) : (
         <div className={mappingStyles.coverageStatus} role="status">
-          <span className={styles.muted}>
+          <span className={coverage ? `${styles.muted} ${mappingStyles.coverageSummary}` : styles.muted}>
             {coverage ? <>Coverage <strong>{coverage.percentage.toLocaleString()}%</strong></> : 'Coverage unavailable'}
             {error && <span className={mappingStyles.coverageError}>{error}</span>}
           </span>
@@ -374,7 +374,7 @@ export function AssemblyPendingNames({
       <header className={styles.assemblyHeader}>
         <div className={styles.sectionHeading}>
           <h3 className={styles.panelTitle}>
-            Unmapped names{current?.total === undefined ? '' : ` (${current.total.toLocaleString()})`}
+            Unmapped Names{current?.total === undefined ? '' : ` (${current.total.toLocaleString()})`}
           </h3>
         </div>
       </header>

@@ -140,23 +140,37 @@
 }
 .sectionHeading.referenceHeading {
   display: grid;
-  grid-template-areas: 'title coverage source';
-  grid-template-columns: minmax(8rem, 1fr) minmax(0, auto) auto;
+  grid-template-areas: 'title coverage';
+  grid-template-columns: minmax(10rem, 1fr) minmax(0, 26rem);
 }
-.referenceHeading .panelTitle {
+.referenceTitle {
+  align-items: center;
+  display: flex;
+  gap: 6px;
   grid-area: title;
+  min-inline-size: 0;
+}
+.referenceTitle .panelTitle {
   min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.referenceLink { grid-area: source; justify-self: end; }
+.referenceTitle .referenceLink {
+  align-items: center;
+  display: inline-flex;
+  flex: none;
+  gap: 4px;
+  text-decoration: none;
+}
+.referenceTitle .referenceLink:hover { text-decoration: underline; }
+.referenceLink svg { font-size: 14px; }
 .assemblyNameCount { color: var(--tax-muted); margin-inline-start: auto; text-align: end; }
 
 @container (max-width: 480px) {
   .sectionHeading.referenceHeading {
-    grid-template-areas: 'title source' 'coverage coverage';
-    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: 'title' 'coverage';
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -208,7 +222,7 @@
 }
 .editor .assemblyHeader .panelTitle {
   font-size: 14px;
-  text-transform: uppercase;
+  text-transform: capitalize;
 }
 .sectionHeading .actions { gap: 4px; }
 .sectionHeading .button {
