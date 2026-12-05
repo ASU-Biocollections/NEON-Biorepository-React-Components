@@ -609,8 +609,7 @@ export default function TaxonomyEditorTree({
     if (terminal) hydrateProviders(lineage, { lineageId: String(terminal.id) });
   }, [extraNodes, hydrateProviders]);
 
-  function selectNode(node: TreeNode, lineage?: TreeNode[]) {
-    if (lineage) pinLineage(lineage);
+  function selectNode(node: TreeNode) {
     setSelectedNode(node);
     setQuery(null);
     setSearchOpen(false);
@@ -745,7 +744,7 @@ export default function TaxonomyEditorTree({
                       aria-pressed={selected === node.id}
                       draggable={onDragNode ? true : undefined}
                       onDragStart={onDragNode ? (event) => onDragNode(event, node) : undefined}
-                      onClick={() => selectNode(node, lineage)}
+                      onClick={() => selectNode(node)}
                       onKeyDown={assembly ? (event) => navigateAssemblyRows(event, node, parent, expandable) : undefined}
                     >
                       <TaxonName node={node} italicize scientificNameClass={sourceStyles.scientificName} rankSeparator=":" nameStatus={node.nameStatus} />
