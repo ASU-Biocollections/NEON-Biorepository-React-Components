@@ -1226,21 +1226,20 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       )}
       {taxonToDelete && (
         <EditorDialog
-          title={`Delete ${taxonToDelete.node.name}?`}
+          title="Delete Taxa?"
           onClose={closeDeleteDialog}
           busy={busy}
           variant="warning"
         >
           <div className={styles.warningBody}>
-            <p>
-              This removes the name and its descendants from Assembled Taxonomy, clears their source assignments,
-              and unlinks their occurrence associations.
-              Names still found in the NEON taxonomy, occurrences, or determinations return to Unmapped Names.
-            </p>
-            {!pendingRemoval && <p role="status">Checking the branch and its synonym links…</p>}
+            <div>
+              Remove <strong>{taxonToDelete.node.name}</strong> and its descendants from Assembled Taxonomy.
+              Names with source records return to Unmapped Names.
+            </div>
+            {!pendingRemoval && <div role="status">Checking the branch and its synonym links…</div>}
             {pendingRemoval?.error && (
               <div className={styles.actions}>
-                <p className={styles.error} role="alert">{pendingRemoval.error}</p>
+                <div className={styles.error} role="alert">{pendingRemoval.error}</div>
                 <button type="button" className={styles.button} onClick={() => setRemovalAttempt((n) => n + 1)}>
                   Retry check
                 </button>
@@ -1248,22 +1247,20 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
             )}
             {removalPreview && (
               <>
-                <p><strong>{removalPreview.removedCount.toLocaleString()} {removalPreview.removedCount === 1 ? 'name' : 'names'} will be removed.</strong></p>
+                <strong>{removalPreview.removedCount.toLocaleString()} {removalPreview.removedCount === 1 ? 'name' : 'names'} will be removed.</strong>
                 {removalPreview.extraValidNames.length > 0 && (
-                  <p>
+                  <div>
                     This includes {removalPreview.extraValidNames.slice(0, 5).map(({ name }) => name).join(', ')}
                     {removalPreview.extraValidNames.length > 5 && ` and ${removalPreview.extraValidNames.length - 5} more`},
                     added outside the branch for synonyms being removed.
-                  </p>
+                  </div>
                 )}
                 {removalPreview.brokenSynonymCount > 0 && (
                   <div className={styles.warningImpact}>
-                    <p role="alert">
-                      <strong>
-                        {removalPreview.brokenSynonymCount.toLocaleString()}{' '}
-                        {removalPreview.brokenSynonymCount === 1 ? 'synonym link' : 'synonym links'} outside this branch will break.
-                      </strong>
-                    </p>
+                    <strong role="alert">
+                      {removalPreview.brokenSynonymCount.toLocaleString()}{' '}
+                      {removalPreview.brokenSynonymCount === 1 ? 'synonym link' : 'synonym links'} outside this branch will break.
+                    </strong>
                     <ul>
                       {removalPreview.brokenSynonyms.slice(0, 5).map(({ tid, acceptedTid, name, acceptedName }) => (
                         <li key={`${tid}:${acceptedTid}`}>{name} → {acceptedName}</li>
@@ -1272,12 +1269,12 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                         <li>And {(removalPreview.brokenSynonymCount - 5).toLocaleString()} more</li>
                       )}
                     </ul>
-                    <p>Use Relink synonyms in Assembly to restore these links later.</p>
+                    <div>Use Relink synonyms in Assembly to restore these links later.</div>
                   </div>
                 )}
               </>
             )}
-            {error && <p className={styles.error} role="alert">{error}</p>}
+            {error && <div className={styles.error} role="alert">{error}</div>}
           </div>
           <div className={`${styles.actions} ${styles.warningFooter}`}>
             <button type="button" className={styles.button} onClick={closeDeleteDialog} disabled={busy}>
