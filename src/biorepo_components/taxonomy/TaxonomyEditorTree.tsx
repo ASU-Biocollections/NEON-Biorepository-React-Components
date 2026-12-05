@@ -29,9 +29,9 @@ const sectorOrigins = {
 };
 
 type NodeId = EditorNode['id'];
-type TreeNode = EditorNode & { nameStatus?: string; suggestion?: string };
+type TreeNode = EditorNode & { nameStatus?: string; suggestion?: string; lineage?: TreeNode[] };
 type AssemblyNode = TreeNode & { id: string; childCount?: number };
-type AssemblySuggestion = Omit<TreeNode, 'id'> & { usageId: string };
+type AssemblySuggestion = Omit<TreeNode, 'id' | 'lineage'> & { usageId: string; lineage?: AssemblyNode[] };
 type ProviderContext = { parent?: string; lineageId?: string };
 
 interface TreeProps {
@@ -269,7 +269,10 @@ export function TaxonomyAssemblyTree({
     const results = await readAssembly<AssemblySuggestion[]>(
       'nameusage/suggest', { q: query, limit: String(Math.min(25, limit)) }, signal,
     );
-    return { items: results.map(({ usageId, ...node }) => ({ ...node, id: usageId })), total: results.length };
+    const items = results.map(({ usageId, lineage, ...node }) => ({
+      ...node, id: usageId, lineage: lineage?.map(assemblyNode),
+    }));
+    return { items, total: items.length };
   }, [readAssembly]);
 
   function select(node: EditorNode) {
@@ -552,7 +555,7 @@ export default function TaxonomyEditorTree({
     if (terminal) hydrateProviders(lineage, { lineageId: String(terminal.id) });
   }, [extraNodes, hydrateProviders]);
 
-  function selectNode(node: EditorNode, lineage?: TreeNode[]) {
+  function selectNode(node: TreeNode, lineage = node.lineage) {
     if (lineage) pinLineage(lineage);
     setSelectedNode(node);
     setQuery(null);
@@ -754,7 +757,9 @@ export default function TaxonomyEditorTree({
           else if (assembly && option) {
             if (query === null && selected !== undefined) {
               setSearchOpen(false);
-              setRevealAttempt((count) => count + 1);
+              const lineage = Object.values(extraNodes);
+              if (lineage.at(-1)?.id === selected) pinLineage(lineage);
+              else setRevealAttempt((count) => count + 1);
               scrollToSelected(tree.current);
             } else if (matching?.items[0]) selectNode(matching.items[0]);
           }
