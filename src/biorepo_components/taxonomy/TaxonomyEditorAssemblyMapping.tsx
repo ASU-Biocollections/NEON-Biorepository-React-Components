@@ -416,6 +416,8 @@ export function AssemblyPendingNames({
               // Older scans may not include the cleaned reference name.
               const label = name.referenceName ?? name.name.replace(/^(\p{L}[\p{L}-]*)\s+sp\.$/iu, '$1');
               const fullName = label === name.name ? null : [name.name, name.author].filter(Boolean).join(' ');
+              const reason = name.reason === 'No usable exact name match was found in the source.'
+                ? 'Name not found in current source' : name.reason;
               // Live queue rows identify NEON entries by ID; scanned rows also include their kind.
               const fromNeon = name.kind === 'neon' || (typeof name.id === 'string' && name.id.startsWith('neon:'));
               const sources: string[] = [];
@@ -447,7 +449,7 @@ export function AssemblyPendingNames({
                     {!!name.qualifiers?.length && (
                       <span className={mappingStyles.queueDetail}>Identification qualifiers: {name.qualifiers.join(', ')}</span>
                     )}
-                    {name.reason && <span className={mappingStyles.queueDetail}>{name.reason}</span>}
+                    {reason && <span className={mappingStyles.queueDetail}>{reason}</span>}
                   </button>
                 </li>
               );
