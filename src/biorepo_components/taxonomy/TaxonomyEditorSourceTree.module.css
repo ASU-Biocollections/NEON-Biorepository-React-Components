@@ -62,27 +62,45 @@
 .nameButton:only-child { flex: 1; }
 .scientificName { color: var(--source-tree-primary); }
 
-.row > .mapNode {
+.row > :is(.mapNode, .deleteNode) {
   flex: none;
-  font-size: 12px;
-  line-height: 1.25;
   margin-inline-end: 4px;
-  max-inline-size: 45%;
-  min-height: 24px;
   opacity: 0;
-  overflow-wrap: anywhere;
-  padding: 2px 6px;
   pointer-events: none;
 }
 
-.row:has(:focus-visible) > .mapNode { opacity: 1; pointer-events: auto; }
+.row > .mapNode {
+  font-size: 12px;
+  line-height: 1.25;
+  max-inline-size: 45%;
+  min-height: 24px;
+  overflow-wrap: anywhere;
+  padding: 2px 6px;
+}
+
+.deleteNode {
+  background: transparent;
+  block-size: 24px;
+  border: 0;
+  border-radius: 4px;
+  color: var(--tax-muted);
+  cursor: pointer;
+  display: grid;
+  font-size: 16px;
+  inline-size: 24px;
+  padding: 0;
+  place-items: center;
+}
+.deleteNode:hover { background: #fff0ed; color: #a82b29; }
+
+.row:has(:focus-visible) > :is(.mapNode, .deleteNode) { opacity: 1; pointer-events: auto; }
 
 @media (hover: hover) {
-  .row:hover > .mapNode { opacity: 1; pointer-events: auto; }
+  .row:hover > :is(.mapNode, .deleteNode) { opacity: 1; pointer-events: auto; }
 }
 
 @media (hover: none) {
-  .row:has(.taxonContent[data-selected='true']) > .mapNode { opacity: 1; pointer-events: auto; }
+  .row:has(.taxonContent[data-selected='true']) > :is(.mapNode, .deleteNode) { opacity: 1; pointer-events: auto; }
 }
 
 .providers, .providerDisclosure {
@@ -110,24 +128,26 @@
 
 .taxonContent .sourceBadge {
   align-items: center;
+  border: 0;
   border-radius: 3px;
+  cursor: pointer;
   display: inline-flex;
   font-family: inherit;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   gap: 3px;
-  line-height: 18px;
+  line-height: 19px;
   margin-block-start: 3px;
   max-width: 100%;
   min-width: 0;
   overflow-wrap: anywhere;
-  padding-inline: 5px;
+  padding: 0 6px;
   text-decoration: none;
 }
 
-.sourceBadge svg { flex: none; font-size: 12px; }
+.sourceBadge svg { flex: none; font-size: 13px; }
 .sourceBadge .unionIcon { transform: rotate(90deg); }
-.taxonContent a.sourceBadge:hover { text-decoration: underline; }
+.taxonContent .sourceBadge:hover { text-decoration: underline; }
 
 .branch { padding-inline-start: 24px; }
 .branch .row { animation: branchEnter 160ms ease-out; }

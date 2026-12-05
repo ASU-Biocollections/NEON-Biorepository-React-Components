@@ -5,10 +5,11 @@ import type { DragEvent, KeyboardEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import AccountTree from '@mui/icons-material/AccountTree';
 import Cancel from '@mui/icons-material/Cancel';
+import Close from '@mui/icons-material/Close';
 import MergeType from '@mui/icons-material/MergeType';
 import PlayArrow from '@mui/icons-material/PlayArrow';
 import { Autocomplete, Box, TextField } from '@mui/material';
-import { alpha, getContrastRatio } from '@mui/material/styles';
+import { alpha, darken, getContrastRatio } from '@mui/material/styles';
 import { messageFor, referenceTaxonDragType } from './TaxonomyEditorApi';
 import type { AssemblyNodeSource, EditorNode, NodeProvider, Page } from './TaxonomyEditorApi';
 import TaxonomyEditorNamePlaceholders from './TaxonomyEditorNamePlaceholders';
@@ -49,6 +50,8 @@ interface TreeProps {
   onSelect: (node: EditorNode) => void;
   onDragNode?: (event: DragEvent<HTMLButtonElement>, node: EditorNode) => void;
   onMapNode?: (node: EditorNode) => void;
+  onDeleteNode?: (node: EditorNode) => void;
+  onOpenAssemblySource?: (source: AssemblyNodeSource) => void;
   onReferenceDrop?: (targetTid: number, source: string) => void;
 }
 
@@ -113,14 +116,18 @@ function ProviderLink({ provider }: { provider: NodeProvider }) {
     : <span>{provider.label}</span>;
 }
 
-function AssemblySourceBadge({ source }: { source: AssemblyNodeSource }) {
+function AssemblySourceBadge({ source, onOpen }: {
+  source: AssemblyNodeSource; onOpen?: (source: AssemblyNodeSource) => void;
+}) {
   // ChecklistBank assigns a stable swatch to the dataset title across versions and sector actions.
   let hash = 0;
   const title = source.title || source.label;
   for (let i = 0; i < title.length; i += 1) hash = (hash * 31 + title.charCodeAt(i)) % 0x1000000;
-  const backgroundColor = `#${[1, 256, 65536].map((divisor) =>
+  let backgroundColor = `#${[1, 256, 65536].map((divisor) =>
     (Math.floor(hash / divisor) % 256).toString(16).padStart(2, '0')).join('')}`;
-  const color = getContrastRatio(backgroundColor, '#fff') >= 4.5 ? '#fff' : '#000';
+  while (getContrastRatio(backgroundColor, '#fff') < 4.5) {
+    backgroundColor = darken(backgroundColor, 0.08);
+  }
   const sector = source.sectorRoot && source.mode ? sectorOrigins[source.mode] : undefined;
   const label = sector ? `${title} · ${sector.label}` : title;
   const link = publicationLink(source.url);
@@ -135,15 +142,24 @@ function AssemblySourceBadge({ source }: { source: AssemblyNodeSource }) {
       {source.label}
     </>
   );
-  const props = { className: sourceStyles.sourceBadge, style: { backgroundColor, color }, title: label };
+  const props = { className: sourceStyles.sourceBadge, style: { backgroundColor, color: '#fff' }, title: label };
+  if (onOpen && source.sourceNodeId) {
+    return (
+      <button {...props} type="button" aria-label={`Open ${source.label} reference node`} onClick={() => onOpen(source)}>
+        {contents}
+      </button>
+    );
+  }
   return link
     ? <a {...props} aria-label={sector ? `${source.label}, ${sector.label}` : undefined} href={link} target="_blank" rel="noreferrer">{contents}</a>
     : <span {...props}>{contents}</span>;
 }
 
-function TaxonProvenance({ node, assembly }: { node: EditorNode; assembly: boolean }) {
+function TaxonProvenance({ node, assembly, onOpenAssemblySource }: {
+  node: EditorNode; assembly: boolean; onOpenAssemblySource?: (source: AssemblyNodeSource) => void;
+}) {
   if (assembly) {
-    return node.assemblySource ? <AssemblySourceBadge source={node.assemblySource} /> : null;
+    return node.assemblySource ? <AssemblySourceBadge source={node.assemblySource} onOpen={onOpenAssemblySource} /> : null;
   }
   const providers = node.providers?.slice().sort((a, b) => a.label.localeCompare(b.label));
   if (!providers?.length) return null;
@@ -198,7 +214,8 @@ function assemblyNode(node: AssemblyNode): TreeNode {
 }
 
 export function TaxonomyAssemblyTree({
-  colApiUrl, revision, navigationVersion, selectedName, statusTarget, beforeNodes, onSelectionChange, onReferenceDrop,
+  colApiUrl, revision, navigationVersion, selectedName, statusTarget, beforeNodes, onSelectionChange,
+  onDeleteNode, onOpenAssemblySource, onReferenceDrop,
 }: {
   colApiUrl: string;
   revision: number;
@@ -207,6 +224,8 @@ export function TaxonomyAssemblyTree({
   statusTarget?: HTMLElement | null;
   beforeNodes?: ReactNode;
   onSelectionChange: (tid: number | null) => void;
+  onDeleteNode?: (node: EditorNode) => void;
+  onOpenAssemblySource?: (source: AssemblyNodeSource) => void;
   onReferenceDrop?: (tid: number, source: string) => void;
 }) {
   const [tid, setTid] = useState(assemblySelection);
@@ -272,6 +291,8 @@ export function TaxonomyAssemblyTree({
       statusTarget={statusTarget}
       beforeNodes={beforeNodes}
       onSelect={select}
+      onDeleteNode={onDeleteNode}
+      onOpenAssemblySource={onOpenAssemblySource}
       onReferenceDrop={onReferenceDrop}
     />
   );
@@ -293,6 +314,8 @@ export default function TaxonomyEditorTree({
   onSelect,
   onDragNode,
   onMapNode,
+  onDeleteNode,
+  onOpenAssemblySource,
   onReferenceDrop,
 }: TreeProps) {
   const [branches, setBranches] = useState<Record<string, Branch>>({});
@@ -630,8 +653,12 @@ export default function TaxonomyEditorTree({
                         <span> · {node.terminalTaxonCount.toLocaleString()} {node.terminalTaxonCount === 1 ? 'taxon' : 'taxa'}</span>
                       )}
                     </button>
-                    <TaxonProvenance node={node.providers === undefined && providersById.has(String(node.id))
-                      ? { ...node, providers: providersById.get(String(node.id)) } : node} assembly={assembly} />
+                    <TaxonProvenance
+                      node={node.providers === undefined && providersById.has(String(node.id))
+                        ? { ...node, providers: providersById.get(String(node.id)) } : node}
+                      assembly={assembly}
+                      onOpenAssemblySource={onOpenAssemblySource}
+                    />
                   </div>
                   {onMapNode && (
                     <button
@@ -640,6 +667,16 @@ export default function TaxonomyEditorTree({
                       onClick={() => onMapNode(node)}
                     >
                       Map to Selected Node
+                    </button>
+                  )}
+                  {onDeleteNode && (
+                    <button
+                      type="button"
+                      className={sourceStyles.deleteNode}
+                      aria-label={`Delete ${node.name}`}
+                      onClick={() => onDeleteNode(node)}
+                    >
+                      <Close fontSize="inherit" />
                     </button>
                   )}
                 </div>
