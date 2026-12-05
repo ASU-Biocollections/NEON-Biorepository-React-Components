@@ -170,6 +170,8 @@
 .branchAction:hover:not([aria-disabled='true']) { background-color: var(--source-tree-hover); }
 .branchAction:focus-visible { outline: 2px solid var(--source-tree-primary); outline-offset: 1px; }
 .branchAction[aria-disabled='true'] { color: var(--tax-muted); cursor: default; }
+.row > .branchAction { flex: none; }
+.pageEnd { block-size: 1px; pointer-events: none; }
 
 @media (hover: hover) {
   .row .branchAction:not([data-retry]) { opacity: 0; pointer-events: none; }
