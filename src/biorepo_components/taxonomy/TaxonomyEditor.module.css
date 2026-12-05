@@ -348,12 +348,13 @@
 
 .warningDialog {
   --warning-accent: #b09074;
+  --warning-action: #0073cf;
   --warning-divider: #d9d5cf;
   background: #f7f2ec;
   border-color: var(--warning-accent);
   box-sizing: border-box;
   color: #241f1b;
-  padding-inline: 16px;
+  padding-inline: clamp(16px, 4vw, 24px);
   width: min(640px, calc(100vw - 32px));
 }
 
@@ -361,23 +362,23 @@
   align-items: center;
   border-block-end: 1px solid var(--warning-divider);
   display: flex;
-  gap: 8px;
-  padding-block: 10px;
+  gap: 16px;
+  padding-block: 21px;
 }
 
 .warningHeader .warningIcon { color: var(--warning-accent); flex: none; font-size: 20px; }
 .warningTitle { font-size: 14px; font-weight: 650; line-height: 1.35; }
-.warningBody { display: grid; font-size: 13px; gap: 6px; line-height: 1.4; overflow-wrap: anywhere; padding-block: 10px; }
+.warningBody { display: grid; font-size: 13px; gap: 8px; line-height: 1.4; overflow-wrap: anywhere; padding-block: 16px; }
 .warningBody .error { margin: 0; }
 .warningImpact { border-inline-start: 2px solid var(--warning-accent); display: grid; gap: 5px; padding-inline-start: 10px; }
 .warningImpact ul { margin: 0; padding-inline-start: 18px; }
 .dialog.warningDialog .warningImpact li { font: inherit; margin: 0; }
-.warningFooter { border-block-start: 1px solid var(--warning-divider); font-size: 13px; justify-content: flex-end; padding-block: 8px; }
-.warningFooter .button, .warningFooter .primary { min-height: 28px; padding: 4px 10px; }
-.warningFooter .button { background: transparent; border-color: var(--warning-divider); color: inherit; }
-.warningFooter .button:hover:not(:disabled) { border-color: var(--warning-accent); }
-.warningFooter .primary { background: var(--warning-accent); border-color: var(--warning-accent); color: inherit; font-weight: 600; }
-.warningFooter .primary:hover:not(:disabled) { background: #a58469; }
+.warningFooter { border-block-start: 1px solid var(--warning-divider); font-size: 13px; justify-content: flex-end; padding-block: 12px 20px; }
+.warningFooter .button, .warningFooter .primary { border-color: var(--warning-action); border-radius: 2px; min-height: 36px; padding: 8px 16px; }
+.warningFooter .button { background: #fff; color: var(--warning-action); }
+.warningFooter .button:hover:not(:disabled) { background: #edf5ff; border-color: var(--warning-action); }
+.warningFooter .primary { background: var(--warning-action); color: #fff; font-weight: 600; }
+.warningFooter .primary:hover:not(:disabled) { background: #005eab; border-color: #005eab; }
 
 .form { display: grid; gap: 12px; padding: 14px; }
 .field { display: grid; gap: 4px; margin: 0; }
