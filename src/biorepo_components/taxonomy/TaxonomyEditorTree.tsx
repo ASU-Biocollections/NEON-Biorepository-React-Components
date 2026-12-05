@@ -625,8 +625,11 @@ export default function TaxonomyEditorTree({
         {!!nodes.length && (
           <ul className={sourceStyles.list}>
             {nodes.filter(({ id }) => !ancestors.some((ancestor) => ancestor.id === id)).map((node) => {
-              const unknownChildren = node === extra && node.hasChildren === undefined && !branches[branchKey(node.id)]?.page;
-              const expandable = !!node.hasChildren || open.has(node.id) || unknownChildren;
+              const childKey = branchKey(node.id);
+              const childPage = branches[childKey]?.page;
+              const unknownChildren = node === extra && node.hasChildren === undefined && !childPage;
+              const hasChildren = node.hasChildren || extraNodes[childKey] !== undefined || (childPage?.total ?? 0) > 0;
+              const expandable = open.has(node.id) || hasChildren || unknownChildren;
               const lineage = [...ancestors, node];
               return (
               <li key={node.id}>
