@@ -305,6 +305,7 @@ export default function TaxonomyEditorTree({
 }: TreeProps) {
   const [branches, setBranches] = useState<Record<string, Branch>>({});
   const branchCache = useRef<Record<string, Branch>>({});
+  const requestedParents = useRef(new Set<NodeId | null>(selected === undefined ? [null] : []));
   const pendingPages = useRef(new Map<string, Promise<BranchPage | undefined>>());
   const generation = useRef(0);
   const [open, setOpen] = useState<Set<NodeId>>(new Set());
@@ -358,6 +359,7 @@ export default function TaxonomyEditorTree({
   }, [loadProviders]);
 
   const loadPage = useCallback((parent: NodeId | null) => {
+    requestedParents.current.add(parent);
     const key = branchKey(parent);
     const pending = pendingPages.current.get(key);
     if (pending) return pending;
@@ -397,23 +399,13 @@ export default function TaxonomyEditorTree({
   }, [open]);
 
   useEffect(() => {
-    const restored = new Set<NodeId>();
-    let active = true;
+    setBranches({});
     setExtraNodes({});
-
-    async function reloadOpenBranches(parent: NodeId | null) {
-      const page = await loadPage(parent);
-      if (!active || !page) return;
-      for (const node of page.items) {
-        if (!node.hasChildren || !openBranches.current.has(node.id) || restored.has(node.id)) continue;
-        restored.add(node.id);
-        void reloadOpenBranches(node.id);
-      }
+    // A revealed lineage opens its ancestors without requesting their sibling pages.
+    for (const parent of requestedParents.current) {
+      if (parent === null || openBranches.current.has(parent)) void loadPage(parent);
     }
-
-    void reloadOpenBranches(null);
     return () => {
-      active = false;
       generation.current += 1;
       pendingPages.current.clear();
       branchCache.current = {};
@@ -466,6 +458,10 @@ export default function TaxonomyEditorTree({
   }, []);
 
   useEffect(() => {
+    function browseRoots() {
+      if (!requestedParents.current.has(null)) void loadPage(null);
+    }
+
     const sourceChanged = lineageSource.current.loadLineage !== loadLineage
       || lineageSource.current.dataVersion !== dataVersion;
     lineageSource.current = { loadLineage, dataVersion };
@@ -473,6 +469,7 @@ export default function TaxonomyEditorTree({
       setExtraNodes({});
       setRevealError('');
       setRevealing(false);
+      browseRoots();
       return undefined;
     }
     const current = ++revealSequence.current;
@@ -492,6 +489,7 @@ export default function TaxonomyEditorTree({
       if (lineage === null) {
         setExtraNodes({});
         setRevealing(false);
+        browseRoots();
         return;
       }
       const node = lineage.at(-1);
@@ -508,11 +506,12 @@ export default function TaxonomyEditorTree({
       if (!isCurrent()) return;
       setRevealError(messageFor(error));
       setRevealing(false);
+      if (!knownPath) browseRoots();
     });
     return () => {
       controller.abort();
     };
-  }, [dataVersion, loadLineage, pinLineage, revealAttempt, selected, selectedLineage]);
+  }, [dataVersion, loadLineage, loadPage, pinLineage, revealAttempt, selected, selectedLineage]);
 
   useEffect(() => {
     if (!revealing) scrollToSelected(tree.current);
