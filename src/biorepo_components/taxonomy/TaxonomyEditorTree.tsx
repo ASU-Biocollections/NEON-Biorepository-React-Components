@@ -83,6 +83,9 @@ export function TaxonName({
 }: { node: EditorNode; italicize?: boolean; scientificNameClass?: string; rankSeparator?: string; nameStatus?: string }) {
   const status = nameStatus ?? node.status;
   const badge = status?.toLowerCase() === 'synonym' ? 'Synonym' : nameStatus;
+  const acceptedName = badge && /\bsynonym$/i.test(badge) ? node.acceptedName : undefined;
+  const author = node.acceptedAuthor?.trim();
+  const authorship = author && (author.startsWith('(') && author.endsWith(')') ? author : `(${author})`);
   return (
     <>
       {node.rank && (
@@ -101,7 +104,12 @@ export function TaxonName({
           {node.author}
         </span>
       )}
-      {badge && <span className={styles.synonym}>{badge}</span>}
+      {badge && (
+        <span className={styles.synonym}>
+          {badge}
+          {acceptedName && ` of ${acceptedName}${authorship ? ` ${authorship}` : ''}`}
+        </span>
+      )}
     </>
   );
 }
@@ -337,7 +345,7 @@ export default function TaxonomyEditorTree({
 }: TreeProps) {
   const [branches, setBranches] = useState<Record<string, Branch>>({});
   const branchCache = useRef<Record<string, Branch>>({});
-  const requestedParents = useRef(new Set<NodeId | null>(selected === undefined ? [null] : []));
+  const requestedParents = useRef(new Set<NodeId | null>([null]));
   const pendingPages = useRef(new Map<string, Promise<BranchPage | undefined>>());
   const generation = useRef(0);
   const [open, setOpen] = useState<Set<NodeId>>(new Set());
@@ -656,7 +664,7 @@ export default function TaxonomyEditorTree({
     const key = branchKey(parent);
     const branch = branches[key];
     const page = branch?.page;
-    const needsPage = page ? page.offset < page.total : node !== null || extraNodes[key] !== undefined;
+    const needsPage = page ? page.offset < page.total : node !== null;
     if (!branch?.error && !needsPage) return null;
 
     const action = branch?.error ? 'Retry' : page ? 'More' : 'Show';
@@ -670,6 +678,7 @@ export default function TaxonomyEditorTree({
         className={sourceStyles.branchAction}
         aria-label={description}
         aria-disabled={branch?.loading || undefined}
+        data-retry={branch?.error ? true : undefined}
         onClick={() => { if (!branch?.loading) void loadPage(parent); }}
       >
         {label}
@@ -682,7 +691,7 @@ export default function TaxonomyEditorTree({
     const branch = branches[key];
     const page = branch?.page;
     const extra = extraNodes[key];
-    if (parent === null && revealing) {
+    if (parent === null && revealing && !page && !extra) {
       return <TaxonomyEditorNamePlaceholders rows={5} className={styles.treePlaceholders} />;
     }
     if (!page && !branch?.error && !extra) {

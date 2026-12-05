@@ -15,6 +15,8 @@ export interface EditorNode {
   id: number | string;
   name: string;
   author?: string | null;
+  acceptedName?: string | null;
+  acceptedAuthor?: string | null;
   rank?: string | null;
   status?: string | null;
   hasChildren?: boolean;
