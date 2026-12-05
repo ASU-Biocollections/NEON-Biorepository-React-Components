@@ -374,10 +374,18 @@
 .warningImpact ul { margin: 0; padding-inline-start: 18px; }
 .dialog.warningDialog .warningImpact li { font: inherit; margin: 0; }
 .warningFooter { border-block-start: 1px solid var(--warning-divider); font-size: 13px; justify-content: flex-end; padding-block: 12px 20px; }
-.warningFooter .button, .warningFooter .primary { border-color: var(--warning-action); border-radius: 2px; min-height: 36px; padding: 8px 16px; text-transform: uppercase; }
+.warningFooter .button, .warningFooter .primary {
+  border-color: var(--warning-action);
+  border-radius: 2px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  min-height: 48px;
+  padding: 8px 16px;
+  text-transform: uppercase;
+}
 .warningFooter .button { background: #fff; color: var(--warning-action); }
 .warningFooter .button:hover:not(:disabled) { background: #edf5ff; border-color: var(--warning-action); }
-.warningFooter .primary { align-items: center; background: var(--warning-action); color: #fff; display: inline-flex; font-weight: 600; gap: 6px; }
+.warningFooter .primary { align-items: center; background: var(--warning-action); color: #fff; display: inline-flex; gap: 10px; }
 .warningFooter .primary svg { flex: none; font-size: 16px; }
 .warningFooter .primary:hover:not(:disabled) { background: #005eab; border-color: #005eab; }
 

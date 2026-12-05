@@ -1282,8 +1282,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               Cancel
             </button>
             <button type="button" className={styles.primary} onClick={removeAssemblyName} disabled={busy || !removalPreview}>
-              <DeleteOutlined aria-hidden="true" />
               Delete node
+              <DeleteOutlined aria-hidden="true" />
             </button>
           </div>
         </EditorDialog>
