@@ -17,7 +17,7 @@ export interface EditorNode {
   rank?: string | null;
   status?: string | null;
   hasChildren?: boolean;
-  pendingCount?: number;
+  terminalTaxonCount?: number;
   providers?: NodeProvider[];
   assemblySource?: AssemblyNodeSource;
 }

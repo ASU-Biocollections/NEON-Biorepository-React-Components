@@ -26,7 +26,7 @@ const sectorOrigins = {
 };
 
 type NodeId = EditorNode['id'];
-type TreeNode = EditorNode & { nameStatus?: string; terminalTaxonCount?: number; suggestion?: string };
+type TreeNode = EditorNode & { nameStatus?: string; suggestion?: string };
 type AssemblyNode = TreeNode & { id: string; childCount?: number };
 type AssemblySuggestion = Omit<TreeNode, 'id'> & { usageId: string };
 type ProviderContext = { parent?: string; lineageId?: string };
@@ -34,6 +34,7 @@ type ProviderContext = { parent?: string; lineageId?: string };
 interface TreeProps {
   loadChildren: (parent: NodeId | null, offset: number, limit: number) => Promise<Page<TreeNode>>;
   loadLineage: (id: NodeId, signal?: AbortSignal) => Promise<TreeNode[] | null>;
+  dataVersion?: number;
   loadProviders?: (ids: string[], context: ProviderContext) => Promise<Record<string, NodeProvider[]>>;
   search: (query: string, offset: number, limit: number, signal?: AbortSignal) => Promise<Page<TreeNode>>;
   selected: NodeId | undefined;
@@ -60,6 +61,7 @@ interface Branch {
 }
 
 interface SearchResult {
+  search: TreeProps['search'];
   term: string;
   items: TreeNode[];
   error?: string;
@@ -285,6 +287,7 @@ export function TaxonomyAssemblyTree({
 export default function TaxonomyEditorTree({
   loadChildren,
   loadLineage,
+  dataVersion,
   loadProviders,
   search,
   selected,
@@ -304,6 +307,7 @@ export default function TaxonomyEditorTree({
   const pendingPages = useRef(new Map<string, Promise<BranchPage | undefined>>());
   const generation = useRef(0);
   const [open, setOpen] = useState<Set<NodeId>>(new Set());
+  const openBranches = useRef(open);
   const [extraNodes, setExtraNodes] = useState<Record<string, TreeNode>>({});
   const [providersById, setProvidersById] = useState<Map<string, NodeProvider[]>>(new Map());
   const requestedProviders = useRef(new Set<string>());
@@ -316,9 +320,10 @@ export default function TaxonomyEditorTree({
   const [revealing, setRevealing] = useState(false);
   const [revealError, setRevealError] = useState('');
   const revealSequence = useRef(0);
+  const lineageSource = useRef({ loadLineage, dataVersion });
   const tree = useRef<HTMLDivElement>(null);
   const term = query?.trim() ?? '';
-  const matching = result?.term === term ? result : undefined;
+  const matching = result?.search === search && result.term === term ? result : undefined;
   const focusedName = selectedName ?? (selectedNode?.id === selected ? selectedNode?.name : undefined) ?? '';
 
   const setBranch = useCallback((key: string, branch: Branch) => {
@@ -387,13 +392,32 @@ export default function TaxonomyEditorTree({
   }, [hydrateProviders, loadChildren, setBranch]);
 
   useEffect(() => {
-    void loadPage(null);
+    openBranches.current = open;
+  }, [open]);
+
+  useEffect(() => {
+    const restored = new Set<NodeId>();
+    let active = true;
+    setExtraNodes({});
+
+    async function reloadOpenBranches(parent: NodeId | null) {
+      const page = await loadPage(parent);
+      if (!active || !page) return;
+      for (const node of page.items) {
+        if (!node.hasChildren || !openBranches.current.has(node.id) || restored.has(node.id)) continue;
+        restored.add(node.id);
+        void reloadOpenBranches(node.id);
+      }
+    }
+
+    void reloadOpenBranches(null);
     return () => {
+      active = false;
       generation.current += 1;
       pendingPages.current.clear();
       branchCache.current = {};
     };
-  }, [loadPage]);
+  }, [dataVersion, loadPage]);
 
   useEffect(() => {
     if (term.length < 2) return undefined;
@@ -401,10 +425,10 @@ export default function TaxonomyEditorTree({
     async function findNames() {
       try {
         const page = await search(term, 0, pageSize, controller.signal);
-        if (!controller.signal.aborted) setResult({ term, items: page.items });
+        if (!controller.signal.aborted) setResult({ search, term, items: page.items });
       } catch (error) {
         if (!controller.signal.aborted) {
-          setResult({ term, items: [], error: messageFor(error) });
+          setResult({ search, term, items: [], error: messageFor(error) });
         }
       }
     }
@@ -441,6 +465,9 @@ export default function TaxonomyEditorTree({
   }, []);
 
   useEffect(() => {
+    const sourceChanged = lineageSource.current.loadLineage !== loadLineage
+      || lineageSource.current.dataVersion !== dataVersion;
+    lineageSource.current = { loadLineage, dataVersion };
     if (selected === undefined) {
       setExtraNodes({});
       setRevealError('');
@@ -454,7 +481,7 @@ export default function TaxonomyEditorTree({
     const target = tree.current?.querySelector<HTMLButtonElement>('button[aria-pressed="true"]');
 
     setRevealError('');
-    if (target && target.dataset.taxonId === String(id)) {
+    if (!sourceChanged && target && target.dataset.taxonId === String(id)) {
       setRevealing(false);
       return undefined;
     }
@@ -473,11 +500,9 @@ export default function TaxonomyEditorTree({
       setRevealing(false);
     }
 
-    if (selectedLineage?.at(-1)?.id === id) {
-      reveal(selectedLineage);
-      return undefined;
-    }
-    setRevealing(true);
+    const knownPath = selectedLineage?.at(-1)?.id === id ? selectedLineage : undefined;
+    if (knownPath) reveal(knownPath.map((node) => ({ ...node, terminalTaxonCount: undefined })));
+    else setRevealing(true);
     void loadLineage(id, controller.signal).then(reveal).catch((error) => {
       if (!isCurrent()) return;
       setRevealError(messageFor(error));
@@ -486,7 +511,7 @@ export default function TaxonomyEditorTree({
     return () => {
       controller.abort();
     };
-  }, [loadLineage, pinLineage, revealAttempt, selected, selectedLineage]);
+  }, [dataVersion, loadLineage, pinLineage, revealAttempt, selected, selectedLineage]);
 
   useEffect(() => {
     if (!revealing) scrollToSelected(tree.current);
@@ -603,8 +628,7 @@ export default function TaxonomyEditorTree({
                       onKeyDown={assembly ? (event) => navigateAssemblyRows(event, node, parent, expandable) : undefined}
                     >
                       <TaxonName node={node} italicize scientificNameClass={sourceStyles.scientificName} rankSeparator=":" nameStatus={node.nameStatus} />
-                      {!!node.pendingCount && <span className={styles.muted}> · {node.pendingCount.toLocaleString()} unmapped</span>}
-                      {node.terminalTaxonCount !== undefined && (
+                      {!!node.terminalTaxonCount && (
                         <span> · {node.terminalTaxonCount.toLocaleString()} {node.terminalTaxonCount === 1 ? 'taxon' : 'taxa'}</span>
                       )}
                     </button>

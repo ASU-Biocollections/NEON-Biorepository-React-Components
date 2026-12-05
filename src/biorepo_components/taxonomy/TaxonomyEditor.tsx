@@ -311,13 +311,10 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   );
   const loadSourceLineage = useCallback(
     async (usageId: EditorNode['id'], signal?: AbortSignal) => {
-      const loadLineage = (runId?: number) => read<EditorNode[]>(
-        apiUrl, runId ? 'assembly-reference-lineage' : 'source-lineage',
-        { datasetKey, runId, usageId }, { signal },
+      const lineage = await read<EditorNode[]>(
+        apiUrl, filteredRunId ? 'assembly-reference-lineage' : 'source-lineage',
+        { datasetKey, runId: filteredRunId, usageId }, { signal },
       );
-      let lineage = await loadLineage(filteredRunId);
-      // A linked or selected node can be outside the unmapped-only result.
-      if (filteredRunId && !lineage.length && !signal?.aborted) lineage = await loadLineage();
       const node = lineage.at(-1);
       if (!signal?.aborted && node?.id === usageId) setSourceNode(node);
       return lineage;
@@ -839,6 +836,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   key={`${sourceDataset.datasetKey}:${revision}`}
                   loadChildren={loadSource}
                   loadLineage={loadSourceLineage}
+                  dataVersion={scanRunId}
                   loadProviders={filteredRunId ? loadSourceProviders : undefined}
                   search={searchSource}
                   selected={sourceRootId}
