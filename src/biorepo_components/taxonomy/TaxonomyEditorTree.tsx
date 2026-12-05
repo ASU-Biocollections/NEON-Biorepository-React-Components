@@ -51,6 +51,7 @@ interface TreeProps {
   statusTarget?: HTMLElement | null;
   beforeNodes?: ReactNode;
   assembly?: boolean;
+  assemblySourceLabels?: ReadonlyMap<string, string>;
   onSelect: (node: EditorNode) => void;
   onDragNode?: (event: DragEvent<HTMLButtonElement>, node: EditorNode) => void;
   onMapNode?: (node: EditorNode) => void;
@@ -168,11 +169,17 @@ function AssemblySourceBadge({ source, onOpen }: {
     : <span {...props}>{contents}</span>;
 }
 
-function TaxonProvenance({ node, assembly, onOpenAssemblySource }: {
+function TaxonProvenance({ node, assembly, assemblySourceLabels, onOpenAssemblySource }: {
+  assemblySourceLabels?: TreeProps['assemblySourceLabels'];
   node: EditorNode; assembly: boolean; onOpenAssemblySource?: (source: AssemblyNodeSource) => void;
 }) {
   if (assembly) {
-    return node.assemblySource ? <AssemblySourceBadge source={node.assemblySource} onOpen={onOpenAssemblySource} /> : null;
+    const source = node.assemblySource;
+    if (!source) return null;
+    const title = assemblySourceLabels?.get(source.datasetKey);
+    const labelIsFallback = source.label === source.datasetKey || source.label === `ChecklistBank dataset ${source.datasetKey}`;
+    const displaySource = title && labelIsFallback ? { ...source, label: title, title } : source;
+    return <AssemblySourceBadge source={displaySource} onOpen={onOpenAssemblySource} />;
   }
   const providers = node.providers?.slice().sort((a, b) => a.label.localeCompare(b.label));
   if (!providers?.length) return null;
@@ -243,7 +250,7 @@ function assemblyNode(node: AssemblyNode): TreeNode {
 
 export function TaxonomyAssemblyTree({
   colApiUrl, navigationVersion, initialExpandedId, selectedName, statusTarget, beforeNodes,
-  onSelectionChange,
+  assemblySourceLabels, onSelectionChange,
   onDeleteNode, onOpenAssemblySource, onReferenceDrop,
 }: {
   colApiUrl: string;
@@ -252,6 +259,7 @@ export function TaxonomyAssemblyTree({
   selectedName?: string;
   statusTarget?: HTMLElement | null;
   beforeNodes?: ReactNode;
+  assemblySourceLabels?: TreeProps['assemblySourceLabels'];
   onSelectionChange: (tid: number | null) => void;
   onDeleteNode?: TreeProps['onDeleteNode'];
   onOpenAssemblySource?: (source: AssemblyNodeSource) => void;
@@ -338,6 +346,7 @@ export function TaxonomyAssemblyTree({
       initialExpandedId={initialExpandedId}
       statusTarget={statusTarget}
       beforeNodes={beforeNodes}
+      assemblySourceLabels={assemblySourceLabels}
       onSelect={select}
       onDeleteNode={onDeleteNode}
       onOpenAssemblySource={onOpenAssemblySource}
@@ -360,6 +369,7 @@ export default function TaxonomyEditorTree({
   statusTarget,
   beforeNodes,
   assembly = false,
+  assemblySourceLabels,
   onSelect,
   onDragNode,
   onMapNode,
@@ -759,6 +769,7 @@ export default function TaxonomyEditorTree({
                       node={node.providers === undefined && providersById.has(String(node.id))
                         ? { ...node, providers: providersById.get(String(node.id)) } : node}
                       assembly={assembly}
+                      assemblySourceLabels={assemblySourceLabels}
                       onOpenAssemblySource={onOpenAssemblySource}
                     />
                   </div>

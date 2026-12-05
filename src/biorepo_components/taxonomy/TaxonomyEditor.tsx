@@ -200,6 +200,14 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const sourceDataset = useMemo(() => datasetKey
     ? knownDataset ?? { datasetKey, label: `ChecklistBank Dataset ${datasetKey}` }
     : undefined, [datasetKey, knownDataset]);
+  const assemblySourceLabels = useMemo(() => {
+    const labels = new Map<string, string>();
+    const sources = (referenceSources ?? []).flatMap((source) => source.releases?.length ? source.releases : [source]);
+    for (const { datasetKey: key, label } of [...Object.values(referenceDatasets), ...sources]) {
+      if (label && label !== key && label !== `ChecklistBank dataset ${key}`) labels.set(key, label);
+    }
+    return labels;
+  }, [referenceDatasets, referenceSources]);
   const referenceCoverage = useReferenceCoverage(apiUrl, csrfToken, inAssembly ? datasetKey : undefined, queueRevision);
   const scanRunId = referenceCoverage.data?.runId;
   const filteredRunId = inAssembly && onlyUnmapped ? scanRunId : undefined;
@@ -983,6 +991,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                 initialExpandedId={expandAfterRemoval?.revision === revision
                   ? expandAfterRemoval.id : undefined}
                 selectedName={selected?.name}
+                assemblySourceLabels={assemblySourceLabels}
                 onSelectionChange={selectTaxon}
                 onOpenAssemblySource={openAssemblySource}
                 onDeleteNode={busy ? undefined : (node, parent) => {
