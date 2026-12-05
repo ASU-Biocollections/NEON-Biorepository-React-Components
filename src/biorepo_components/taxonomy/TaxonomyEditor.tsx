@@ -135,7 +135,10 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [savedAssemblySector, setSavedAssemblySector] = useState<SavedAssemblySector>();
   const [sectors, setSectors] = useState<Sector[]>();
   const [sectorToRemove, setSectorToRemove] = useState<Sector>();
-  const [taxonToDelete, setTaxonToDelete] = useState<EditorNode>();
+  const [taxonToDelete, setTaxonToDelete] = useState<{
+    node: EditorNode;
+    parent: EditorNode['id'] | null;
+  }>();
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
   const [running, setRunning] = useState<TaxonomyRun>();
   const [neonActivity, setNeonActivity] = useState<NeonSyncActivity>();
@@ -145,6 +148,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [neonSourceError, setNeonSourceError] = useState('');
   const [neonSelection, setNeonSelection] = useState<string[]>([]);
   const [revision, setRevision] = useState(0);
+  const [expandAfterRemoval, setExpandAfterRemoval] = useState<{ id: string; revision: number }>();
   const [assemblyNameCount, setAssemblyNameCount] = useState<number | null>();
   const [queueRevision, setQueueRevision] = useState(0);
   const [navigationVersion, setNavigationVersion] = useState(0);
@@ -527,7 +531,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
 
   function removeAssemblyName() {
     if (!taxonToDelete) return;
-    const { id, name } = taxonToDelete;
+    const { node: { id, name }, parent } = taxonToDelete;
     const tid = Number(id);
     void mutate(async () => {
       const result = await write<{ removedTids: number[] }>(apiUrl, csrfToken, 'remove-assembly-name', { tid });
@@ -535,14 +539,15 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       setTaxonToDelete(undefined);
       setPendingName(undefined);
       setQueueRevision((current) => current + 1);
-      if (selectedId.current !== null && removedTids.includes(selectedId.current)) {
-        selectTaxon(null);
-        const url = new URL(window.location.href);
-        url.searchParams.delete('tid');
-        window.history.replaceState(window.history.state, '', url.href);
-        setNavigationVersion((current) => current + 1);
-      }
-      refreshView();
+      const url = new URL(window.location.href);
+      if (parent === null) url.searchParams.delete('tid');
+      else url.searchParams.set('tid', String(parent));
+      window.history.replaceState(window.history.state, '', url.href);
+      selectTaxon(null);
+      setExpandAfterRemoval(parent === null ? undefined : {
+        id: String(parent), revision: revision + 1,
+      });
+      setRevision((current) => current + 1);
       setNotice(removedTids.length > 1
         ? `${removedTids.length.toLocaleString()} names were removed from Assembled Taxonomy.`
         : `${name} was removed from Assembled Taxonomy.`);
@@ -881,15 +886,17 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                 </div>
               </header>
               <TaxonomyAssemblyTree
+                key={revision}
                 colApiUrl={colApiUrl}
-                revision={revision}
                 navigationVersion={navigationVersion}
+                initialExpandedId={expandAfterRemoval?.revision === revision
+                  ? expandAfterRemoval.id : undefined}
                 selectedName={selected?.name}
                 onSelectionChange={selectTaxon}
                 onOpenAssemblySource={openAssemblySource}
-                onDeleteNode={busy ? undefined : (node) => {
+                onDeleteNode={busy ? undefined : (node, parent) => {
                   setError('');
-                  setTaxonToDelete(node);
+                  setTaxonToDelete({ node, parent });
                 }}
                 onReferenceDrop={sourceDataset && !busy ? dropReference : undefined}
                 statusTarget={treeStatusTarget}
@@ -1128,14 +1135,15 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       )}
       {taxonToDelete && (
         <EditorDialog
-          title={`Delete ${taxonToDelete.name} from Assembled Taxonomy?`}
+          title={`Delete ${taxonToDelete.node.name} from Assembled Taxonomy?`}
           onClose={closeDeleteDialog}
           busy={busy}
         >
           <div className={styles.form}>
             <p>
               This removes the selected name and all its descendants from Assembled Taxonomy.
-              It also clears any source assignments on that branch.
+              This clears source assignments on that branch and unlinks occurrence associations
+              from the removed names.
               Names still present in the NEON taxonomy, occurrences, or determinations will return to Unmapped Names.
             </p>
             {error && <p className={styles.error} role="alert">{error}</p>}

@@ -43,6 +43,7 @@ interface TreeProps {
   selected: NodeId | undefined;
   selectedName?: string;
   selectedLineage?: TreeNode[];
+  initialExpandedId?: NodeId;
   requestedSearch?: { name: string };
   statusTarget?: HTMLElement | null;
   beforeNodes?: ReactNode;
@@ -50,7 +51,7 @@ interface TreeProps {
   onSelect: (node: EditorNode) => void;
   onDragNode?: (event: DragEvent<HTMLButtonElement>, node: EditorNode) => void;
   onMapNode?: (node: EditorNode) => void;
-  onDeleteNode?: (node: EditorNode) => void;
+  onDeleteNode?: (node: EditorNode, parent: NodeId | null) => void;
   onOpenAssemblySource?: (source: AssemblyNodeSource) => void;
   onReferenceDrop?: (targetTid: number, source: string) => void;
 }
@@ -214,17 +215,18 @@ function assemblyNode(node: AssemblyNode): TreeNode {
 }
 
 export function TaxonomyAssemblyTree({
-  colApiUrl, revision, navigationVersion, selectedName, statusTarget, beforeNodes, onSelectionChange,
+  colApiUrl, navigationVersion, initialExpandedId, selectedName, statusTarget, beforeNodes,
+  onSelectionChange,
   onDeleteNode, onOpenAssemblySource, onReferenceDrop,
 }: {
   colApiUrl: string;
-  revision: number;
   navigationVersion: number;
+  initialExpandedId?: string;
   selectedName?: string;
   statusTarget?: HTMLElement | null;
   beforeNodes?: ReactNode;
   onSelectionChange: (tid: number | null) => void;
-  onDeleteNode?: (node: EditorNode) => void;
+  onDeleteNode?: TreeProps['onDeleteNode'];
   onOpenAssemblySource?: (source: AssemblyNodeSource) => void;
   onReferenceDrop?: (tid: number, source: string) => void;
 }) {
@@ -281,13 +283,13 @@ export function TaxonomyAssemblyTree({
 
   return (
     <TaxonomyEditorTree
-      key={revision}
       assembly
       loadChildren={loadChildren}
       loadLineage={loadLineage}
       search={search}
       selected={tid}
       selectedName={selectedName}
+      initialExpandedId={initialExpandedId}
       statusTarget={statusTarget}
       beforeNodes={beforeNodes}
       onSelect={select}
@@ -307,6 +309,7 @@ export default function TaxonomyEditorTree({
   selected,
   selectedName,
   selectedLineage,
+  initialExpandedId,
   requestedSearch,
   statusTarget,
   beforeNodes,
@@ -325,6 +328,7 @@ export default function TaxonomyEditorTree({
   const generation = useRef(0);
   const [open, setOpen] = useState<Set<NodeId>>(new Set());
   const openBranches = useRef(open);
+  const expandOnReveal = useRef(initialExpandedId);
   const [extraNodes, setExtraNodes] = useState<Record<string, TreeNode>>({});
   const [providersById, setProvidersById] = useState<Map<string, NodeProvider[]>>(new Map());
   const requestedProviders = useRef(new Set<string>());
@@ -514,6 +518,13 @@ export default function TaxonomyEditorTree({
       if (!node || node.id !== id) throw new Error('This name could not be located in the source tree.');
       setSelectedNode(node);
       pinLineage(lineage);
+      if (expandOnReveal.current === id) {
+        expandOnReveal.current = undefined;
+        if (node.hasChildren !== false) {
+          setOpen((branchesOpen) => new Set([...branchesOpen, id]));
+          loadPage(id);
+        }
+      }
       setRevealing(false);
     }
 
@@ -674,7 +685,7 @@ export default function TaxonomyEditorTree({
                       type="button"
                       className={sourceStyles.deleteNode}
                       aria-label={`Delete ${node.name}`}
-                      onClick={() => onDeleteNode(node)}
+                      onClick={() => onDeleteNode(node, parent)}
                     >
                       <Close fontSize="inherit" />
                     </button>
