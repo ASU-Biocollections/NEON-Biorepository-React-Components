@@ -62,17 +62,17 @@
   min-width: 0;
 }
 
-.toolbarWithReference {
+.toolbarWithMappingAction {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
 }
-.toolbarWithReference .toolbarActions {
+.toolbarWithMappingAction .toolbarActions {
   align-items: center;
   gap: 4px 12px;
   max-inline-size: 100%;
 }
-.toolbarWithReference .toolbarNavigation { margin-inline-start: auto; max-inline-size: 100%; }
+.toolbarWithMappingAction .toolbarNavigation { margin-inline-start: auto; max-inline-size: 100%; }
 .treeStatuses {
   align-items: center;
   display: flex;
@@ -113,7 +113,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .assemblyPane { min-width: 0; }
-.assemblyPane > .sectionHeading { margin-block-end: var(--tax-control-gap); }
+.assemblyPane > .assemblyHeader { margin-block-end: var(--tax-control-gap); }
 .editor .assemblyPane :global(.MuiOutlinedInput-root.MuiInputBase-sizeSmall) {
   block-size: var(--tax-control-height);
   border-radius: 6px;
@@ -124,6 +124,7 @@
 .editor .assemblyPane :global(.MuiAutocomplete-inputRoot .MuiAutocomplete-input) { padding-block: 4px; }
 .assemblySource {
   align-content: start;
+  container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   padding-inline-start: 7px;
@@ -137,11 +138,26 @@
   pointer-events: none;
   position: absolute;
 }
-.assemblySource > .sectionHeading > .actions { flex-wrap: nowrap; min-inline-size: 0; }
-.assemblySource > .sectionHeading .panelTitle {
+.sectionHeading.referenceHeading {
+  display: grid;
+  grid-template-areas: 'title coverage source';
+  grid-template-columns: minmax(8rem, 1fr) minmax(0, auto) auto;
+}
+.referenceHeading .panelTitle {
+  grid-area: title;
+  min-inline-size: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+.referenceLink { grid-area: source; justify-self: end; }
+.assemblyNameCount { color: var(--tax-muted); margin-inline-start: auto; text-align: end; }
+
+@container (max-width: 480px) {
+  .sectionHeading.referenceHeading {
+    grid-template-areas: 'title source' 'coverage coverage';
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
 }
 
 @media (min-width: 761px) {
@@ -158,6 +174,7 @@
     display: flex;
     flex-direction: column;
   }
+  .assemblyPane > .assemblyHeader { min-block-size: var(--taxonomy-panel-heading-height, 28px); }
   .assemblyPane > :not(.treeViewport) { flex: none; }
   .assemblyPane > .treeViewport {
     contain: size;
@@ -188,6 +205,10 @@
   font-weight: 600;
   margin: 0;
   overflow-wrap: anywhere;
+}
+.editor .assemblyHeader .panelTitle {
+  font-size: 14px;
+  text-transform: uppercase;
 }
 .sectionHeading .actions { gap: 4px; }
 .sectionHeading .button {

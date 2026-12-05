@@ -19,6 +19,9 @@
     padding-block-end: 0;
     padding-block-start: var(--taxonomy-queue-inset, var(--tax-workspace-inset));
   }
+  :global(#neon-taxonomy-unmapped-sidebar) .pending > header {
+    min-block-size: var(--taxonomy-panel-heading-height, 28px);
+  }
   :global(#neon-taxonomy-unmapped-sidebar) .queueViewport { max-block-size: none; }
 }
 .pending p { margin: 0; }
@@ -40,7 +43,10 @@
   flex-wrap: wrap;
   font-size: 13px;
   gap: 4px 12px;
+  grid-area: coverage;
+  justify-content: flex-end;
   min-inline-size: 0;
+  text-align: end;
 }
 .coverageStatus { align-items: center; display: flex; gap: 6px; }
 .coverageProgress { display: grid; gap: 4px; min-inline-size: min(100%, 12rem); }

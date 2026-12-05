@@ -371,11 +371,13 @@ export function AssemblyPendingNames({
 
   return (
     <section className={mappingStyles.pending} aria-label="Unmapped names">
-      <div className={styles.sectionHeading}>
-        <h3 className={styles.panelTitle}>
-          Unmapped names{current?.total === undefined ? '' : ` (${current.total.toLocaleString()})`}
-        </h3>
-      </div>
+      <header className={styles.assemblyHeader}>
+        <div className={styles.sectionHeading}>
+          <h3 className={styles.panelTitle}>
+            Unmapped names{current?.total === undefined ? '' : ` (${current.total.toLocaleString()})`}
+          </h3>
+        </div>
+      </header>
       <input
         type="search"
         value={query}

@@ -115,6 +115,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [treeStatusTarget, setTreeStatusTarget] = useState<HTMLDivElement | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const workspace = useRef<HTMLDivElement>(null);
+  const assembledHeading = useRef<HTMLDivElement>(null);
+  const referenceHeading = useRef<HTMLDivElement>(null);
   const [sidebarTarget] = useState(() => typeof document === 'undefined' ? null
     : document.getElementById('neon-taxonomy-unmapped-sidebar'));
   const [tab, setTab] = useState<Tab>('Assembly');
@@ -140,6 +142,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [neonSourceError, setNeonSourceError] = useState('');
   const [neonSelection, setNeonSelection] = useState<string[]>([]);
   const [revision, setRevision] = useState(0);
+  const [assemblyNameCount, setAssemblyNameCount] = useState<number | null>();
   const [queueRevision, setQueueRevision] = useState(0);
   const [navigationVersion, setNavigationVersion] = useState(0);
   const [version, setVersion] = useState<number>();
@@ -159,15 +162,35 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const referenceCoverage = useReferenceCoverage(apiUrl, csrfToken, inAssembly ? datasetKey : undefined, queueRevision);
   const scanRunId = referenceCoverage.data?.runId;
   const filteredRunId = inAssembly && onlyUnmapped ? scanRunId : undefined;
+  const canChooseReferenceMatch = inAssembly && sourceDataset && pendingName && pendingName.outcome !== 'matched'
+    && (typeof pendingName.id === 'string' || (scanRunId && pendingName.scanCandidateId));
+
+  useEffect(() => {
+    if (!inAssembly) return undefined;
+    const controller = new AbortController();
+    read<{ total: number }>(apiUrl, 'assembly-name-count', {}, { signal: controller.signal })
+      .then(({ total }) => { if (!controller.signal.aborted) setAssemblyNameCount(total); })
+      .catch(() => { if (!controller.signal.aborted) setAssemblyNameCount(null); });
+    return () => controller.abort();
+  }, [apiUrl, inAssembly, revision]);
 
   useLayoutEffect(() => {
     const sidebar = sidebarTarget?.closest<HTMLElement>('[data-taxonomy-sidebar]');
     const toolbarElement = toolbar.current;
     const workspaceElement = workspace.current;
-    if (!sidebarTarget || !sidebar || !toolbarElement) return undefined;
+    if (!toolbarElement) return undefined;
+    const headings = [assembledHeading.current, referenceHeading.current]
+      .filter((heading): heading is HTMLDivElement => heading !== null);
+    const headingSizeProperty = '--taxonomy-panel-heading-height';
 
-    // The sidebar lives outside the editor grid. Align its header and scroll area with the panes.
-    const alignSidebar = () => {
+    const alignWorkspace = () => {
+      if (workspaceElement && headings.length) {
+        // Measure the contents alone so a wrapped reference header can grow or shrink both panes.
+        const height = `${Math.max(...headings.map((heading) => heading.getBoundingClientRect().height))}px`;
+        workspaceElement.style.setProperty(headingSizeProperty, height);
+        sidebar?.style.setProperty(headingSizeProperty, height);
+      }
+      if (!sidebarTarget || !sidebar) return;
       const toolbarBottom = toolbarElement.getBoundingClientRect().bottom;
       const offset = toolbarBottom - sidebar.getBoundingClientRect().top;
       sidebar.style.setProperty('--taxonomy-toolbar-offset', `${Math.max(0, offset)}px`);
@@ -179,19 +202,22 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         sidebar.style.setProperty('--taxonomy-queue-height', `${Math.max(0, height)}px`);
       }
     };
-    alignSidebar();
-    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(alignSidebar);
+    alignWorkspace();
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(alignWorkspace);
     observer?.observe(toolbarElement);
+    headings.forEach((heading) => observer?.observe(heading));
     if (workspaceElement) observer?.observe(workspaceElement);
     const content = toolbarElement.closest('[data-selenium="neon-page.content"]');
     if (content) observer?.observe(content);
-    window.addEventListener('resize', alignSidebar);
+    window.addEventListener('resize', alignWorkspace);
     return () => {
       observer?.disconnect();
-      window.removeEventListener('resize', alignSidebar);
-      sidebar.style.removeProperty('--taxonomy-toolbar-offset');
-      sidebar.style.removeProperty('--taxonomy-queue-inset');
-      sidebar.style.removeProperty('--taxonomy-queue-height');
+      window.removeEventListener('resize', alignWorkspace);
+      workspaceElement?.style.removeProperty(headingSizeProperty);
+      sidebar?.style.removeProperty(headingSizeProperty);
+      sidebar?.style.removeProperty('--taxonomy-toolbar-offset');
+      sidebar?.style.removeProperty('--taxonomy-queue-inset');
+      sidebar?.style.removeProperty('--taxonomy-queue-height');
     };
   }, [sidebarTarget, inAssembly, error, notice, updateInProgress]);
 
@@ -681,7 +707,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         className={[
           styles.toolbar,
           sidebarTarget && styles.toolbarWithSidebar,
-          inAssembly && sourceDataset && styles.toolbarWithReference,
+          canChooseReferenceMatch && styles.toolbarWithMappingAction,
         ].filter(Boolean).join(' ')}
       >
         <div
@@ -690,29 +716,15 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
           role="group"
           aria-label={`${tab} actions`}
         >
-          {inAssembly && sourceDataset && (
-            <>
-              <ReferenceCoverage
-                coverage={referenceCoverage.data}
-                loading={referenceCoverage.loading}
-                work={referenceCoverage.work}
-                error={referenceCoverage.error}
-                onRetry={referenceCoverage.retry}
-                filtered={onlyUnmapped}
-                onFilter={setOnlyUnmapped}
-              />
-              {pendingName && pendingName.outcome !== 'matched'
-                && (typeof pendingName.id === 'string' || (scanRunId && pendingName.scanCandidateId)) && (
-                  <button
-                    type="button"
-                    className={styles.button}
-                    disabled={!sourceNode || busy}
-                    onClick={chooseReferenceMatch}
-                  >
-                    Use selected reference for this name
-                  </button>
-                )}
-            </>
+          {!!canChooseReferenceMatch && (
+            <button
+              type="button"
+              className={styles.button}
+              disabled={!sourceNode || busy}
+              onClick={chooseReferenceMatch}
+            >
+              Use selected reference for this name
+            </button>
           )}
           {tab === 'Sectors' && (
             <button
@@ -815,10 +827,18 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         <>
           {sidebarTarget ? createPortal(<div className={styles.editor}>{pendingNames}</div>, sidebarTarget) : pendingNames}
           <div ref={workspace} className={`${styles.assemblyWorkspace}${sidebarTarget ? ` ${styles.workspaceWithSidebar}` : ''}`}>
-            <section className={styles.assemblyPane} aria-label="Biorepository assembly">
-              <div className={styles.sectionHeading}>
-                <h2 className={styles.panelTitle}>Biorepository assembly</h2>
-              </div>
+            <section className={styles.assemblyPane} aria-labelledby="assembled-taxonomy-heading">
+              <header className={styles.assemblyHeader}>
+                <div ref={assembledHeading} className={styles.sectionHeading}>
+                  <h2 id="assembled-taxonomy-heading" className={styles.panelTitle}>Assembled Taxonomy</h2>
+                  {assemblyNameCount !== undefined && (
+                    <span className={styles.assemblyNameCount}>
+                      {assemblyNameCount === null ? 'Name count unavailable'
+                        : `${assemblyNameCount.toLocaleString()} ${assemblyNameCount === 1 ? 'name' : 'names'}`}
+                    </span>
+                  )}
+                </div>
+              </header>
               <TaxonomyAssemblyTree
                 colApiUrl={colApiUrl}
                 revision={revision}
@@ -848,21 +868,36 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               />
             </section>
             <section className={`${styles.assemblyPane} ${styles.assemblySource}`} aria-label="Source taxonomy">
-              <div className={styles.sectionHeading}>
-                <div className={styles.actions}>
-                  <h2 className={styles.panelTitle}>{sourceDataset?.label ?? 'Source taxonomy'}</h2>
+              <header className={styles.assemblyHeader}>
+                <div
+                  ref={referenceHeading}
+                  className={sourceDataset ? `${styles.sectionHeading} ${styles.referenceHeading}` : styles.sectionHeading}
+                >
+                  <h2 className={styles.panelTitle} title={sourceDataset?.label}>{sourceDataset?.label ?? 'Source taxonomy'}</h2>
                   {sourceDataset && (
-                    <a
-                      href={`https://www.checklistbank.org/dataset/${encodeURIComponent(sourceDataset.datasetKey)}`}
-                      target="_blank"
-                      rel="noreferrer"
-                      aria-label={`View ${sourceDataset.label} on ChecklistBank`}
-                    >
-                      Source
-                    </a>
+                    <>
+                      <ReferenceCoverage
+                        coverage={referenceCoverage.data}
+                        loading={referenceCoverage.loading}
+                        work={referenceCoverage.work}
+                        error={referenceCoverage.error}
+                        onRetry={referenceCoverage.retry}
+                        filtered={onlyUnmapped}
+                        onFilter={setOnlyUnmapped}
+                      />
+                      <a
+                        className={styles.referenceLink}
+                        href={`https://www.checklistbank.org/dataset/${encodeURIComponent(sourceDataset.datasetKey)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        aria-label={`View ${sourceDataset.label} on ChecklistBank`}
+                      >
+                        Source
+                      </a>
+                    </>
                   )}
                 </div>
-              </div>
+              </header>
               {datasetPicker}
               {sourceDataset && (
                 <TaxonomyEditorTree
