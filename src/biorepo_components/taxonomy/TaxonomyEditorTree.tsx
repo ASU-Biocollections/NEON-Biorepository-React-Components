@@ -650,6 +650,32 @@ export default function TaxonomyEditorTree({
     }
   }
 
+  function renderBranchAction(node: TreeNode | null) {
+    const parent = node?.id ?? null;
+    const key = branchKey(parent);
+    const branch = branches[key];
+    const page = branch?.page;
+    const needsPage = page ? page.offset < page.total : node !== null || extraNodes[key] !== undefined;
+    if (!branch?.error && !needsPage) return null;
+
+    const action = branch?.error ? 'Retry' : page ? 'More' : 'Show';
+    const names = node ? 'children' : 'top-level names';
+    const scope = node ? `${names} of ${node.name}` : names;
+    const label = action === 'Retry' ? action : `${action} ${names}`;
+    const description = action === 'Retry' ? `Retry loading ${scope}` : `${action} ${scope}`;
+    return (
+      <button
+        type="button"
+        className={sourceStyles.branchAction}
+        aria-label={description}
+        aria-disabled={branch?.loading || undefined}
+        onClick={() => { if (!branch?.loading) void loadPage(parent); }}
+      >
+        {label}
+      </button>
+    );
+  }
+
   function renderNodes(parent: NodeId | null, ancestors: TreeNode[] = []): ReactNode {
     const key = branchKey(parent);
     const branch = branches[key];
@@ -661,7 +687,7 @@ export default function TaxonomyEditorTree({
     if (!page && !branch?.error && !extra) {
       return parent === null || branch?.loading
         ? <TaxonomyEditorNamePlaceholders rows={parent === null ? 5 : 3} className={styles.treePlaceholders} />
-        : <button type="button" className={styles.button} onClick={() => void loadPage(parent)}>Load names</button>;
+        : null;
     }
 
     const items = page?.items ?? [];
@@ -669,6 +695,7 @@ export default function TaxonomyEditorTree({
     return (
       <>
         {branch?.error && <p className={styles.error} role="alert">{branch.error}</p>}
+        {parent === null && renderBranchAction(null)}
         {!!nodes.length && (
           <ul className={sourceStyles.list}>
             {nodes.filter(({ id }) => !ancestors.some((ancestor) => ancestor.id === id)).map((node) => {
@@ -721,6 +748,7 @@ export default function TaxonomyEditorTree({
                       assembly={assembly}
                       onOpenAssemblySource={onOpenAssemblySource}
                     />
+                    {open.has(node.id) && renderBranchAction(node)}
                   </div>
                   {onMapNode && (
                     <button
@@ -753,13 +781,7 @@ export default function TaxonomyEditorTree({
           </ul>
         )}
         {page && !nodes.length && !branch?.error && <p className={styles.muted}>No taxa to display.</p>}
-        {branch?.loading
-          ? <TaxonomyEditorNamePlaceholders rows={2} className={styles.treePlaceholders} />
-          : (branch?.error || (page ? page.offset < page.total : extra)) && (
-            <button type="button" className={styles.button} onClick={() => void loadPage(parent)}>
-              {branch?.error ? 'Retry' : 'More names'}
-            </button>
-          )}
+        {branch?.loading && <TaxonomyEditorNamePlaceholders rows={2} className={styles.treePlaceholders} />}
       </>
     );
   }

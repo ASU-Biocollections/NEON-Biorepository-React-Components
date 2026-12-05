@@ -152,6 +152,25 @@
 .sourceBadge .unionIcon { transform: rotate(90deg); }
 .taxonContent .sourceBadge:hover { text-decoration: underline; }
 
+.branchAction {
+  background: transparent;
+  border: 0;
+  border-radius: 4px;
+  color: var(--source-tree-primary);
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  line-height: 20px;
+  margin-block: 2px;
+  padding-inline: 6px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.branchAction:hover { background-color: var(--source-tree-hover); }
+.branchAction:focus-visible { outline: 2px solid var(--source-tree-primary); outline-offset: 1px; }
+.branchAction[aria-disabled='true'] { color: var(--tax-muted); cursor: default; }
+
 .branch { padding-inline-start: 24px; }
 .branch .row { animation: branchEnter 160ms ease-out; }
 
