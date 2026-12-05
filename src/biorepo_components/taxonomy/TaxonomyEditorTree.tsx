@@ -689,21 +689,29 @@ export default function TaxonomyEditorTree({
   function renderBranchAction(node: TreeNode | null, footer = false) {
     const parent = node?.id ?? null;
     const branch = branches[branchKey(parent)];
+    const expanded = node !== null && open.has(node.id);
     if (footer) {
       if (!branch?.error || (node && !branch.page)) return null;
-    } else if (!node || branch?.page) return null;
+    } else if (!node || (expanded && branch?.page)) return null;
 
     const scope = node ? `children of ${node.name}` : 'top-level names';
-    const label = branch?.error ? 'Retry' : 'Show all children';
-    const description = branch?.error ? `Retry loading ${scope}` : `Show all ${scope}`;
+    const retry = branch?.error && (footer || expanded);
+    const loading = (footer || expanded) && branch?.loading;
+    const label = retry ? 'Retry' : 'Show all children';
+    const description = retry ? `Retry loading ${scope}` : `Show all ${scope}`;
     return (
       <button
         type="button"
         className={sourceStyles.branchAction}
         aria-label={description}
-        aria-disabled={branch?.loading || undefined}
-        data-retry={branch?.error ? true : undefined}
-        onClick={() => { if (!branch?.loading) void loadPage(parent); }}
+        aria-disabled={loading || undefined}
+        data-retry={retry ? true : undefined}
+        onClick={(event) => {
+          if (node && !expanded) {
+            const anchor = event.currentTarget.parentElement?.querySelector<HTMLButtonElement>('button[data-taxon-id]');
+            toggle(node, anchor ?? event.currentTarget);
+          } else if (!branch?.loading) void loadPage(parent);
+        }}
       >
         {label}
       </button>
@@ -737,7 +745,7 @@ export default function TaxonomyEditorTree({
               const childKey = branchKey(node.id);
               const childPage = branches[childKey]?.page;
               const unknownChildren = !assembly && node === extra && node.hasChildren === undefined && !childPage;
-              const hasChildren = node.hasChildren || extraNodes[childKey] !== undefined || (childPage?.total ?? 0) > 0;
+              const hasChildren = extraNodes[childKey] !== undefined || (childPage ? childPage.total > 0 : node.hasChildren);
               const expandable = open.has(node.id) || hasChildren || unknownChildren;
               const lineage = [...ancestors, node];
               const terminalCount = node.terminalTaxonCount;
@@ -785,7 +793,7 @@ export default function TaxonomyEditorTree({
                       onOpenAssemblySource={onOpenAssemblySource}
                     />
                   </div>
-                  {open.has(node.id) && renderBranchAction(node)}
+                  {expandable && renderBranchAction(node)}
                   {onMapNode && (
                     <button
                       type="button"
