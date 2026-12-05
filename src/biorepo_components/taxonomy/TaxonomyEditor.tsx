@@ -38,6 +38,7 @@ import styles from './TaxonomyEditor.module.css';
 import mappingStyles from './TaxonomyEditorAssemblyMapping.module.css';
 
 const tabs = ['Assembly', 'Sectors', 'NEON Sync', 'CoL Versions', 'Sources', 'History'] as const;
+const rootDropLabel = 'Drop a reference branch here to map it at the Assembly root.';
 
 interface EditorProps {
   apiUrl: string;
@@ -799,6 +800,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                 beforeNodes={sourceDataset && (
                   <div
                     className={mappingStyles.rootTarget}
+                    title={rootDropLabel}
                     onDragOver={(event) => {
                       if (busy || !event.dataTransfer.types.includes(referenceTaxonDragType)) return;
                       event.preventDefault();
@@ -810,7 +812,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                       dropReference(0, event.dataTransfer.getData(referenceTaxonDragType));
                     }}
                   >
-                    Drop a reference branch here to map it at the Assembly root.
+                    {rootDropLabel}
                   </div>
                 )}
               />
@@ -833,17 +835,6 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               </div>
               {datasetPicker}
               {sourceDataset && (
-                <ReferenceCoverage
-                  coverage={referenceCoverage.data}
-                  loading={referenceCoverage.loading}
-                  work={referenceCoverage.work}
-                  error={referenceCoverage.error}
-                  onRetry={referenceCoverage.retry}
-                  filtered={onlyUnmapped}
-                  onFilter={setOnlyUnmapped}
-                />
-              )}
-              {sourceDataset && (
                 <TaxonomyEditorTree
                   key={`${sourceDataset.datasetKey}:${revision}`}
                   loadChildren={loadSource}
@@ -859,19 +850,32 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   onMapNode={sectorTarget !== undefined && !busy
                     ? (node) => previewReference(node, sectorTarget) : undefined}
                   onSelect={selectSourceNode}
-                  beforeTree={pendingName && pendingName.outcome !== 'matched'
-                    && (typeof pendingName.id === 'string' || (scanRunId && pendingName.scanCandidateId)) && (
-                      <div className={`${styles.actions} ${styles.mappingActions}`}>
-                        <button
-                          type="button"
-                          className={styles.button}
-                          disabled={!sourceNode || busy}
-                          onClick={chooseReferenceMatch}
-                        >
-                          Use selected reference for this name
-                        </button>
-                      </div>
-                    )}
+                  beforeTree={(
+                    <>
+                      <ReferenceCoverage
+                        coverage={referenceCoverage.data}
+                        loading={referenceCoverage.loading}
+                        work={referenceCoverage.work}
+                        error={referenceCoverage.error}
+                        onRetry={referenceCoverage.retry}
+                        filtered={onlyUnmapped}
+                        onFilter={setOnlyUnmapped}
+                      />
+                      {pendingName && pendingName.outcome !== 'matched'
+                        && (typeof pendingName.id === 'string' || (scanRunId && pendingName.scanCandidateId)) && (
+                          <div className={`${styles.actions} ${styles.mappingActions}`}>
+                            <button
+                              type="button"
+                              className={styles.button}
+                              disabled={!sourceNode || busy}
+                              onClick={chooseReferenceMatch}
+                            >
+                              Use selected reference for this name
+                            </button>
+                          </div>
+                        )}
+                    </>
+                  )}
                 />
               )}
             </section>

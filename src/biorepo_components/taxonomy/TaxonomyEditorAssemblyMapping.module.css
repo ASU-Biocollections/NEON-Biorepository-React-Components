@@ -24,19 +24,18 @@
   }
   :global(#neon-taxonomy-unmapped-sidebar) .queueViewport { max-block-size: none; }
 }
-.referenceOptions {
-  border-block-start: 1px solid var(--tax-border);
-  margin-block-start: 8px;
-}
-
 .pending p, .referenceOptions p { margin: 0; }
 .rootTarget {
   border: 1px dashed var(--tax-border);
   border-radius: 4px;
   color: var(--tax-muted);
   font-size: 13px;
+  line-height: calc(var(--tax-control-height) - 2px);
   margin-block-end: 4px;
-  padding: 6px 8px;
+  overflow: hidden;
+  padding-inline: 8px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .referenceOptions { font-size: 13px; }
 .coverageStatus { align-items: center; display: flex; gap: 6px; }

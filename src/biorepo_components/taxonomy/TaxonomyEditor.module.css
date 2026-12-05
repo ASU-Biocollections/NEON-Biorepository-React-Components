@@ -79,7 +79,10 @@
 .tab::before { content: attr(data-label); font-weight: 600; visibility: hidden; }
 .tab[aria-current] { border-bottom-color: var(--tax-primary); color: var(--tax-primary); font-weight: 600; }
 
-[data-taxonomy-assembly].editor { padding-block-end: var(--tax-workspace-inset); }
+[data-taxonomy-assembly].editor {
+  box-sizing: border-box;
+  padding-block-end: 12px;
+}
 
 .assemblyWorkspace {
   display: grid;

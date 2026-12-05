@@ -680,7 +680,9 @@ export default function TaxonomyEditorTree({
           />
         )}
         sx={{
-          ...(assembly && { mb: 1, '& .MuiOutlinedInput-root': { borderRadius: '6px' } }),
+          ...(assembly
+            ? { mb: 1, '& .MuiOutlinedInput-root': { borderRadius: '6px' } }
+            : { mt: 1 }),
           '& .MuiAutocomplete-clearIndicator': {
             visibility: 'visible',
             color: 'action.disabled',
