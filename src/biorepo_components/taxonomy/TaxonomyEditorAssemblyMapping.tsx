@@ -259,6 +259,7 @@ export interface PendingAssemblyName {
   id: number | string;
   kind?: 'neon' | 'occurrence' | 'determination' | 'sample';
   name: string;
+  referenceName?: string | null;
   author?: string | null;
   qualifiers?: string[];
   group?: string | null;

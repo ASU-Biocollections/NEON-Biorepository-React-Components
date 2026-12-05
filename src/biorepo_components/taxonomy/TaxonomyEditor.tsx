@@ -457,7 +457,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     } else {
       setOnlyUnmapped(false);
       selectSourceNode();
-      setRequestedSourceSearch({ name: name.name });
+      setRequestedSourceSearch({ name: name.referenceName ?? name.name });
     }
   }
 
