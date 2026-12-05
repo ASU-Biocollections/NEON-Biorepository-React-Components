@@ -62,6 +62,29 @@
 .nameButton:only-child { flex: 1; }
 .scientificName { color: var(--source-tree-primary); }
 
+.row > .mapNode {
+  flex: none;
+  font-size: 12px;
+  line-height: 1.25;
+  margin-inline-end: 4px;
+  max-inline-size: 45%;
+  min-height: 24px;
+  opacity: 0;
+  overflow-wrap: anywhere;
+  padding: 2px 6px;
+  pointer-events: none;
+}
+
+.row:has(:focus-visible) > .mapNode { opacity: 1; pointer-events: auto; }
+
+@media (hover: hover) {
+  .row:hover > .mapNode { opacity: 1; pointer-events: auto; }
+}
+
+@media (hover: none) {
+  .row:has(.taxonContent[data-selected='true']) > .mapNode { opacity: 1; pointer-events: auto; }
+}
+
 .providers, .providerDisclosure {
   font-size: 11px;
   line-height: 18px;

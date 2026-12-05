@@ -856,11 +856,12 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                     ? pendingName.sourceLineage : undefined}
                   requestedSearch={requestedSourceSearch}
                   onDragNode={busy ? undefined : dragReference}
+                  onMapNode={sectorTarget !== undefined && !busy
+                    ? (node) => previewReference(node, sectorTarget) : undefined}
                   onSelect={selectSourceNode}
-                  beforeTree={(
-                    <div className={`${styles.actions} ${styles.mappingActions}`}>
-                      {pendingName && pendingName.outcome !== 'matched'
-                        && (typeof pendingName.id === 'string' || (scanRunId && pendingName.scanCandidateId)) && (
+                  beforeTree={pendingName && pendingName.outcome !== 'matched'
+                    && (typeof pendingName.id === 'string' || (scanRunId && pendingName.scanCandidateId)) && (
+                      <div className={`${styles.actions} ${styles.mappingActions}`}>
                         <button
                           type="button"
                           className={styles.button}
@@ -869,17 +870,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                         >
                           Use selected reference for this name
                         </button>
-                      )}
-                      <button
-                        type="button"
-                        className={styles.button}
-                        disabled={!sourceNode || busy}
-                        onClick={() => { if (sourceNode) previewReference(sourceNode, sectorTarget ?? 0); }}
-                      >
-                        {sectorTarget !== undefined ? 'Preview mapping to selected taxon' : 'Preview mapping at Assembly root'}
-                      </button>
-                    </div>
-                  )}
+                      </div>
+                    )}
                 />
               )}
             </section>

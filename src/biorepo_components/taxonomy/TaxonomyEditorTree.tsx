@@ -45,6 +45,7 @@ interface TreeProps {
   assembly?: boolean;
   onSelect: (node: EditorNode) => void;
   onDragNode?: (event: DragEvent<HTMLButtonElement>, node: EditorNode) => void;
+  onMapNode?: (node: EditorNode) => void;
   onReferenceDrop?: (targetTid: number, source: string) => void;
 }
 
@@ -295,6 +296,7 @@ export default function TaxonomyEditorTree({
   assembly = false,
   onSelect,
   onDragNode,
+  onMapNode,
   onReferenceDrop,
 }: TreeProps) {
   const [branches, setBranches] = useState<Record<string, Branch>>({});
@@ -609,6 +611,15 @@ export default function TaxonomyEditorTree({
                     <TaxonProvenance node={node.providers === undefined && providersById.has(String(node.id))
                       ? { ...node, providers: providersById.get(String(node.id)) } : node} assembly={assembly} />
                   </div>
+                  {onMapNode && (
+                    <button
+                      type="button"
+                      className={`${styles.button} ${sourceStyles.mapNode}`}
+                      onClick={() => onMapNode(node)}
+                    >
+                      Map to Selected Node
+                    </button>
+                  )}
                 </div>
                 {open.has(node.id) && (
                   <div className={sourceStyles.branch}>
