@@ -39,19 +39,41 @@
 }
 .referenceOptions {
   align-items: center;
-  column-gap: 8px;
+  column-gap: 12px;
   display: grid;
   font-size: 13px;
   grid-area: coverage;
   grid-template-columns: minmax(0, 1fr) auto;
   justify-items: end;
+  min-block-size: 30px;
   min-inline-size: 0;
   text-align: end;
 }
 .coverageStatus { align-items: center; display: flex; gap: 6px; min-inline-size: 0; max-inline-size: 100%; }
 .coverageStatus > span { min-inline-size: 0; overflow-wrap: anywhere; }
-.coverageSummary, .coveragePhase > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.coverageSummary { font-size: 12px; }
+.coverageSummary {
+  align-items: baseline;
+  color: var(--tax-muted);
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 11px;
+  gap: 0 4px;
+  justify-content: flex-end;
+  line-height: 1.2;
+}
+.coverageSummary > span:first-child { white-space: nowrap; }
+.coverageSummary strong { color: var(--tax-text); font-size: 14px; font-variant-numeric: tabular-nums; }
+.referenceFilter {
+  border-inline-start: 1px solid var(--tax-border);
+  max-inline-size: 100%;
+  min-inline-size: 0;
+  padding-inline-start: 10px;
+}
+.referenceFilter :global(.MuiSwitch-root) { flex: none; }
+@container (max-width: 360px) {
+  .referenceOptions { grid-template-columns: minmax(0, 1fr) minmax(0, 160px); }
+}
+.coveragePhase > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .coverageProgress { display: grid; font-size: 12px; gap: 3px; inline-size: 100%; max-inline-size: 16rem; text-align: start; }
 .coveragePhase { display: flex; gap: 6px; justify-content: space-between; min-inline-size: 0; overflow: hidden; }
 .coveragePhase > span:first-child { flex-shrink: 0; max-inline-size: 100%; }

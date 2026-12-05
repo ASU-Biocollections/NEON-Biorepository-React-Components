@@ -98,7 +98,7 @@ export function useReferenceCoverage(apiUrl: string, csrfToken: string, datasetK
         lastReportedAt = Date.now();
         if (result.work) setProgress({ key, work: result.work });
       } else {
-        fail(new Error(result.message ?? 'Could not load reference coverage.'));
+        fail(new Error(result.message ?? 'Could not check unmapped names against this reference.'));
       }
     }
     function schedulePoll(delay: number) {
@@ -122,11 +122,11 @@ export function useReferenceCoverage(apiUrl: string, csrfToken: string, datasetK
       if (!active) return;
       const now = Date.now();
       if (lastReportedAt !== undefined && now - lastReportedAt >= 45_000) {
-        fail(new Error('The coverage status stopped responding.'));
+        fail(new Error('The name check stopped responding.'));
       } else if (lastReportedAt === undefined && postFailure && now - postFailure.time >= 8_000) {
         fail(postFailure.error);
       } else if (lastReportedAt === undefined && now - openedAt >= 90_000) {
-        fail(postFailure?.error ?? new Error('The server did not report that coverage had started.'));
+        fail(postFailure?.error ?? new Error('The server did not start checking unmapped names.'));
       } else {
         schedulePoll(2_000);
       }
@@ -166,11 +166,11 @@ export function useReferenceCoverage(apiUrl: string, csrfToken: string, datasetK
 }
 
 const coveragePhases = {
-  preparing: 'Preparing coverage…',
+  preparing: 'Preparing name check…',
   downloading: 'Downloading reference taxonomy…',
   matching: 'Reading published reference…',
   resolving: 'Checking unmapped names…',
-  saving: 'Saving coverage results…',
+  saving: 'Saving match results…',
 };
 
 function coverageAmount(work: CoverageWork | undefined) {
@@ -203,6 +203,9 @@ export function ReferenceCoverage({
   const amount = coverageAmount(work);
   const percent = work?.total && work.completed !== undefined
     ? Math.max(0, Math.min(100, 100 * work.completed / work.total)) : undefined;
+  const matchDescription = coverage && coverage.total > 0
+    ? `${(coverage.found ?? coverage.matched + coverage.ambiguous).toLocaleString()} of ${coverage.total.toLocaleString()} unmapped names have a possible match in this reference.`
+    : undefined;
   return (
     <div className={mappingStyles.referenceOptions}>
       {loading ? (
@@ -217,20 +220,31 @@ export function ReferenceCoverage({
               : <span key={work?.phase} className={mappingStyles.coverageFill} style={{ width: `${percent}%` }} />}
           </div>
         </div>
+      ) : coverage ? (
+        <div className={mappingStyles.coverageSummary} role="status" title={matchDescription}>
+          {coverage.total > 0 ? (
+            <>
+              <span>Found <strong>{coverage.percentage.toLocaleString()}%</strong></span>
+              {' '}
+              <span>of unmapped names</span>
+            </>
+          ) : 'No unmapped names'}
+        </div>
       ) : (
         <div className={mappingStyles.coverageStatus} role="status">
-          <span className={coverage ? `${styles.muted} ${mappingStyles.coverageSummary}` : styles.muted}>
-            {coverage ? <>Coverage <strong>{coverage.percentage.toLocaleString()}%</strong></> : 'Coverage unavailable'}
+          <span className={styles.muted}>
+            Match check unavailable
             {error && <span className={mappingStyles.coverageError}>{error}</span>}
           </span>
           {error && <button type="button" className={`${styles.button} ${mappingStyles.coverageRetry}`} onClick={onRetry}>Retry</button>}
         </div>
       )}
       <FormControlLabel
+        className={mappingStyles.referenceFilter}
         label="Unmapped names only"
         disabled={!coverage}
-        title={coverage ? undefined : 'The full reference is shown until coverage is available.'}
-        sx={{ m: 0, columnGap: 0.5, '& .MuiFormControlLabel-label': { fontSize: 'inherit' } }}
+        title={coverage ? undefined : 'The full reference is shown while unmapped names are checked.'}
+        sx={{ m: 0, columnGap: 0.5, '& .MuiFormControlLabel-label': { fontSize: 'inherit', lineHeight: 1.15 } }}
         control={(
           <Switch
             size="small"
