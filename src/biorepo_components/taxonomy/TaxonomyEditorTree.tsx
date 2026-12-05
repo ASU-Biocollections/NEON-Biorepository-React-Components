@@ -464,13 +464,28 @@ export default function TaxonomyEditorTree({
     return request;
   }, [hydrateProviders, loadChildren, setBranch]);
 
+  const pinLineage = useCallback((lineage: TreeNode[]) => {
+    const additions: Record<string, TreeNode> = {};
+    let parent: NodeId | null = null;
+    for (const ancestor of lineage) {
+      additions[branchKey(parent)] = ancestor;
+      parent = ancestor.id;
+    }
+    setExtraNodes(additions);
+    // Branches outside the new lineage stay open only if their children were requested.
+    setOpen((branchesOpen) => new Set([
+      ...[...branchesOpen].filter((id) => requestedParents.current.has(id)),
+      ...lineage.slice(0, -1).map(({ id }) => id),
+    ]));
+  }, []);
+
   useEffect(() => {
     openBranches.current = open;
   }, [open]);
 
   useEffect(() => {
     setBranches({});
-    setExtraNodes({});
+    pinLineage([]);
     // A revealed lineage opens its ancestors without requesting their sibling pages.
     for (const parent of requestedParents.current) {
       if (parent === null || openBranches.current.has(parent)) void loadPage(parent);
@@ -480,7 +495,7 @@ export default function TaxonomyEditorTree({
       pendingPages.current.clear();
       branchCache.current = {};
     };
-  }, [dataVersion, loadPage]);
+  }, [dataVersion, loadPage, pinLineage]);
 
   useEffect(() => {
     if (term.length < 2) return undefined;
@@ -516,17 +531,6 @@ export default function TaxonomyEditorTree({
     }
   }, [requestedSearch]);
 
-  const pinLineage = useCallback((lineage: TreeNode[]) => {
-    const additions: Record<string, TreeNode> = {};
-    let parent: NodeId | null = null;
-    for (const ancestor of lineage) {
-      additions[branchKey(parent)] = ancestor;
-      parent = ancestor.id;
-    }
-    setExtraNodes(additions);
-    setOpen((branchesOpen) => new Set([...branchesOpen, ...lineage.slice(0, -1).map(({ id }) => id)]));
-  }, []);
-
   useEffect(() => {
     function browseRoots() {
       if (!requestedParents.current.has(null)) void loadPage(null);
@@ -536,7 +540,7 @@ export default function TaxonomyEditorTree({
       || lineageSource.current.dataVersion !== dataVersion;
     lineageSource.current = { loadLineage, dataVersion };
     if (selected === undefined) {
-      setExtraNodes({});
+      pinLineage([]);
       setRevealError('');
       setRevealing(false);
       browseRoots();
@@ -557,7 +561,7 @@ export default function TaxonomyEditorTree({
     function reveal(lineage: TreeNode[] | null) {
       if (!isCurrent()) return;
       if (lineage === null) {
-        setExtraNodes({});
+        pinLineage([]);
         setRevealing(false);
         browseRoots();
         return;
