@@ -82,8 +82,7 @@ export function TaxonName({
   const status = nameStatus ?? node.status;
   const badge = status?.toLowerCase() === 'synonym' ? 'Synonym' : nameStatus;
   const acceptedName = badge && /\bsynonym$/i.test(badge) ? node.acceptedName : undefined;
-  const author = node.acceptedAuthor?.trim();
-  const authorship = author && (author.startsWith('(') && author.endsWith(')') ? author : `(${author})`);
+  const authorship = node.acceptedAuthor?.trim();
   const ScientificName = italicize && italicRanks.has(node.rank?.toLowerCase() ?? '') ? 'i' : 'span';
   return (
     <>
