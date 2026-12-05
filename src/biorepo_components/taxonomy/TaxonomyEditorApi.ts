@@ -42,7 +42,8 @@ export interface BiorepoTaxon extends EditorNode {
 export interface SourceDataset {
   datasetKey: string;
   label: string;
-  releases?: Pick<SourceDataset, 'datasetKey' | 'label'>[];
+  alias?: string | null;
+  releases?: Pick<SourceDataset, 'datasetKey' | 'label' | 'alias'>[];
   version?: string | null;
   nodeCount?: number;
   default?: boolean;

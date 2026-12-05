@@ -201,10 +201,10 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     ? knownDataset ?? { datasetKey, label: `ChecklistBank Dataset ${datasetKey}` }
     : undefined, [datasetKey, knownDataset]);
   const assemblySourceLabels = useMemo(() => {
-    const labels = new Map<string, string>();
+    const labels = new Map<string, Pick<SourceDataset, 'label' | 'alias'>>();
     const sources = (referenceSources ?? []).flatMap((source) => source.releases?.length ? source.releases : [source]);
-    for (const { datasetKey: key, label } of [...Object.values(referenceDatasets), ...sources]) {
-      if (label && label !== key && label !== `ChecklistBank dataset ${key}`) labels.set(key, label);
+    for (const { datasetKey: key, label, alias } of [...Object.values(referenceDatasets), ...sources]) {
+      if (label && label !== key && label !== `ChecklistBank dataset ${key}`) labels.set(key, { label, alias });
     }
     return labels;
   }, [referenceDatasets, referenceSources]);

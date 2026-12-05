@@ -5,7 +5,7 @@ import React, {
 } from 'react';
 import type { DragEvent, KeyboardEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import AccountTree from '@mui/icons-material/AccountTree';
+import AccountTreeOutlined from '@mui/icons-material/AccountTreeOutlined';
 import Cancel from '@mui/icons-material/Cancel';
 import Close from '@mui/icons-material/Close';
 import MergeType from '@mui/icons-material/MergeType';
@@ -13,7 +13,7 @@ import PlayArrow from '@mui/icons-material/PlayArrow';
 import { Autocomplete, Box, TextField } from '@mui/material';
 import { alpha, darken, getContrastRatio } from '@mui/material/styles';
 import { messageFor, referenceTaxonDragType } from './TaxonomyEditorApi';
-import type { AssemblyNodeSource, EditorNode, NodeProvider, Page } from './TaxonomyEditorApi';
+import type { AssemblyNodeSource, EditorNode, NodeProvider, Page, SourceDataset } from './TaxonomyEditorApi';
 import TaxonomyEditorNamePlaceholders from './TaxonomyEditorNamePlaceholders';
 import styles from './TaxonomyEditor.module.css';
 import sourceStyles from './TaxonomyEditorSourceTree.module.css';
@@ -26,7 +26,7 @@ const italicRanks = new Set([
 
 const sectorOrigins = {
   attach: { label: 'Attach sector', Icon: PlayArrow },
-  union: { label: 'Union sector', Icon: AccountTree },
+  union: { label: 'Union sector', Icon: AccountTreeOutlined },
   merge: { label: 'Merge sector', Icon: MergeType },
 };
 
@@ -51,7 +51,7 @@ interface TreeProps {
   statusTarget?: HTMLElement | null;
   beforeNodes?: ReactNode;
   assembly?: boolean;
-  assemblySourceLabels?: ReadonlyMap<string, string>;
+  assemblySourceLabels?: ReadonlyMap<string, Pick<SourceDataset, 'label' | 'alias'>>;
   onSelect: (node: EditorNode) => void;
   onDragNode?: (event: DragEvent<HTMLButtonElement>, node: EditorNode) => void;
   onMapNode?: (node: EditorNode) => void;
@@ -153,13 +153,13 @@ function AssemblySourceBadge({ source, onOpen }: {
           aria-hidden="true"
         />
       )}
-      {source.label}
+      <span className={sourceStyles.sourceBadgeLabel}>{source.label}</span>
     </>
   );
   const props = { className: sourceStyles.sourceBadge, style: { backgroundColor, color: '#fff' }, title: label };
   if (onOpen && source.sourceNodeId) {
     return (
-      <button {...props} type="button" aria-label={`Open ${source.label} reference node`} onClick={() => onOpen(source)}>
+      <button {...props} type="button" aria-label={`Open ${source.label} reference node`} onClick={() => onOpen({ ...source, label: title })}>
         {contents}
       </button>
     );
@@ -176,10 +176,16 @@ function TaxonProvenance({ node, assembly, assemblySourceLabels, onOpenAssemblyS
   if (assembly) {
     const source = node.assemblySource;
     if (!source) return null;
-    const title = assemblySourceLabels?.get(source.datasetKey);
+    const dataset = assemblySourceLabels?.get(source.datasetKey);
     const labelIsFallback = source.label === source.datasetKey || source.label === `ChecklistBank dataset ${source.datasetKey}`;
-    const displaySource = title && labelIsFallback ? { ...source, label: title, title } : source;
-    return <AssemblySourceBadge source={displaySource} onOpen={onOpenAssemblySource} />;
+    const title = dataset?.label ?? source.title;
+    const label = dataset?.alias?.trim() || (labelIsFallback && title ? title : source.label);
+    return (
+      <span className={sourceStyles.sourceTag}>
+        <span aria-hidden="true">•</span>
+        <AssemblySourceBadge source={{ ...source, label, title }} onOpen={onOpenAssemblySource} />
+      </span>
+    );
   }
   const providers = node.providers?.slice().sort((a, b) => a.label.localeCompare(b.label));
   if (!providers?.length) return null;
