@@ -34,10 +34,13 @@ type NodeId = EditorNode['id'];
 type TreeNode = EditorNode & { nameStatus?: string; suggestion?: string; lineage?: TreeNode[] };
 type AssemblyNode = TreeNode & { id: string; childCount?: number };
 type AssemblySuggestion = Omit<TreeNode, 'id' | 'lineage'> & { usageId: string; lineage?: AssemblyNode[] };
+type ChildPage = Page<TreeNode> & { countsPending?: boolean };
+type ChildCounts = Pick<EditorNode, 'hasChildren' | 'terminalTaxonCount'>;
 type ProviderContext = { parent?: string; lineageId?: string };
 
 interface TreeProps {
-  loadChildren: (parent: NodeId | null, offset: number, limit: number) => Promise<Page<TreeNode>>;
+  loadChildren: (parent: NodeId | null, offset: number, limit: number) => Promise<ChildPage>;
+  loadChildCounts?: (ids: NodeId[]) => Promise<Record<string, ChildCounts>>;
   loadLineage: (id: NodeId, signal?: AbortSignal) => Promise<TreeNode[] | null>;
   dataVersion?: number;
   loadProviders?: (ids: string[], context: ProviderContext) => Promise<Record<string, NodeProvider[]>>;
@@ -253,10 +256,15 @@ export function TaxonomyAssemblyTree({
 
   const loadChildren = useCallback(async (parent: NodeId | null, offset: number, limit: number) => {
     const path = parent === null ? 'tree' : `tree/${encodeURIComponent(String(parent))}/children`;
-    const result = await readAssembly<{ result: AssemblyNode[]; total: number }>(
-      path, { offset: String(offset), limit: String(limit) },
+    const result = await readAssembly<{ result: AssemblyNode[]; total: number; countsPending?: boolean }>(
+      path, { offset: String(offset), limit: String(limit), 'defer-counts': '1' },
     );
-    return { items: result.result.map(assemblyNode), total: result.total };
+    return { items: result.result.map(assemblyNode), total: result.total, countsPending: result.countsPending };
+  }, [readAssembly]);
+
+  const loadChildCounts = useCallback(async (ids: NodeId[]) => {
+    const { counts } = await readAssembly<{ counts: Record<string, ChildCounts> }>('tree/counts', { ids: ids.join(',') });
+    return counts;
   }, [readAssembly]);
 
   const loadLineage = useCallback(async (id: NodeId, signal?: AbortSignal) => {
@@ -288,6 +296,7 @@ export function TaxonomyAssemblyTree({
     <TaxonomyEditorTree
       assembly
       loadChildren={loadChildren}
+      loadChildCounts={loadChildCounts}
       loadLineage={loadLineage}
       search={search}
       selected={tid}
@@ -305,6 +314,7 @@ export function TaxonomyAssemblyTree({
 
 export default function TaxonomyEditorTree({
   loadChildren,
+  loadChildCounts,
   loadLineage,
   dataVersion,
   loadProviders,
@@ -396,7 +406,8 @@ export default function TaxonomyEditorTree({
     const request = Promise.resolve().then(() => loadChildren(parent, offset, pageSize))
       .then((page) => {
         if (currentGeneration !== generation.current) return undefined;
-        const items = new Map((previous?.items ?? []).map((node) => [node.id, node]));
+        const currentItems = branchCache.current[key]?.page?.items ?? [];
+        const items = new Map(currentItems.map((node) => [node.id, node]));
         page.items.forEach((node) => items.set(node.id, node));
         const next = {
           items: [...items.values()],
@@ -405,11 +416,22 @@ export default function TaxonomyEditorTree({
         };
         setBranch(key, { page: next });
         hydrateProviders(page.items, { parent: parent === null ? undefined : String(parent) });
+        if (page.countsPending && loadChildCounts) {
+          const ids = page.items.filter((node) => node.hasChildren === undefined).map((node) => node.id);
+          if (ids.length) {
+            void loadChildCounts(ids).then((counts) => {
+              const branch = branchCache.current[key];
+              if (currentGeneration !== generation.current || !branch?.page) return;
+              const detailed = branch.page.items.map((node) => ({ ...node, ...counts[node.id] }));
+              setBranch(key, { ...branch, page: { ...branch.page, items: detailed } });
+            }).catch(() => {});
+          }
+        }
         return next;
       })
       .catch((error) => {
         if (currentGeneration === generation.current) {
-          setBranch(key, { page: previous, error: messageFor(error) });
+          setBranch(key, { page: branchCache.current[key]?.page, error: messageFor(error) });
         }
         return undefined;
       })
@@ -418,7 +440,7 @@ export default function TaxonomyEditorTree({
       });
     pendingPages.current.set(key, request);
     return request;
-  }, [hydrateProviders, loadChildren, setBranch]);
+  }, [hydrateProviders, loadChildCounts, loadChildren, setBranch]);
 
   useEffect(() => {
     openBranches.current = open;
@@ -641,7 +663,7 @@ export default function TaxonomyEditorTree({
             {nodes.filter(({ id }) => !ancestors.some((ancestor) => ancestor.id === id)).map((node) => {
               const childKey = branchKey(node.id);
               const childPage = branches[childKey]?.page;
-              const unknownChildren = node === extra && node.hasChildren === undefined && !childPage;
+              const unknownChildren = (assembly || node === extra) && node.hasChildren === undefined && !childPage;
               const hasChildren = node.hasChildren || extraNodes[childKey] !== undefined || (childPage?.total ?? 0) > 0;
               const expandable = open.has(node.id) || hasChildren || unknownChildren;
               const lineage = [...ancestors, node];
