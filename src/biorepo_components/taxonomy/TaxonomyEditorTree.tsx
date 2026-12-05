@@ -81,7 +81,8 @@ interface SearchResult {
 export function TaxonName({
   node, italicize = false, scientificNameClass, rankSeparator = '', nameStatus,
 }: { node: EditorNode; italicize?: boolean; scientificNameClass?: string; rankSeparator?: string; nameStatus?: string }) {
-  const badge = nameStatus ?? (node.status === 'synonym' ? 'Synonym' : undefined);
+  const status = nameStatus ?? node.status;
+  const badge = status?.toLowerCase() === 'synonym' ? 'Synonym' : nameStatus;
   return (
     <>
       {node.rank && (
