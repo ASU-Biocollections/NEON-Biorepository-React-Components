@@ -6,6 +6,7 @@ import React, {
 import type { DragEvent } from 'react';
 import { createPortal } from 'react-dom';
 import Close from '@mui/icons-material/Close';
+import DeleteOutlined from '@mui/icons-material/DeleteOutlined';
 import VisibilityOutlined from '@mui/icons-material/VisibilityOutlined';
 import IconButton from '@mui/material/IconButton';
 import {
@@ -1281,7 +1282,8 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               Cancel
             </button>
             <button type="button" className={styles.primary} onClick={removeAssemblyName} disabled={busy || !removalPreview}>
-              Delete branch
+              <DeleteOutlined aria-hidden="true" />
+              Delete node
             </button>
           </div>
         </EditorDialog>
