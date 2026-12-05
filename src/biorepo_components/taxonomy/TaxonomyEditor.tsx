@@ -41,6 +41,26 @@ import mappingStyles from './TaxonomyEditorAssemblyMapping.module.css';
 
 const tabs = ['Assembly', 'Sectors', 'NEON Sync', 'CoL Versions', 'Sources', 'History'] as const;
 const rootDropLabel = 'Drop a reference branch here to map it at the Assembly root.';
+const brokenSynonymPageSize = 25;
+
+interface BrokenAssemblySynonym {
+  tid: number;
+  name: string;
+  author?: string | null;
+  acceptedTid: number;
+  acceptedName: string;
+  acceptedAuthor?: string | null;
+}
+
+interface AssemblyRemovalPreview {
+  removedCount: number;
+  extraValidNames: { tid: number; name: string }[];
+  brokenSynonymCount: number;
+  brokenSynonyms: BrokenAssemblySynonym[];
+  confirmation: string;
+}
+
+type ReadState<T> = { key: string; data: T; error?: never } | { key: string; data?: never; error: string };
 
 interface EditorProps {
   apiUrl: string;
@@ -139,6 +159,12 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
     node: EditorNode;
     parent: EditorNode['id'] | null;
   }>();
+  const [removalRead, setRemovalRead] = useState<ReadState<AssemblyRemovalPreview>>();
+  const [removalAttempt, setRemovalAttempt] = useState(0);
+  const [brokenSynonymsOpen, setBrokenSynonymsOpen] = useState(false);
+  const [brokenSynonymsOffset, setBrokenSynonymsOffset] = useState(0);
+  const [brokenSynonymsAttempt, setBrokenSynonymsAttempt] = useState(0);
+  const [brokenSynonymsRead, setBrokenSynonymsRead] = useState<ReadState<Page<BrokenAssemblySynonym>>>();
   const [selectedRunId, setSelectedRunId] = useState<number | null>(null);
   const [running, setRunning] = useState<TaxonomyRun>();
   const [neonActivity, setNeonActivity] = useState<NeonSyncActivity>();
@@ -158,6 +184,13 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const inAssembly = tab === 'Assembly';
+  const deleteTid = taxonToDelete ? Number(taxonToDelete.node.id) : undefined;
+  const removalKey = `${deleteTid}:${revision}:${removalAttempt}`;
+  const pendingRemoval = removalRead?.key === removalKey ? removalRead : undefined;
+  const removalPreview = pendingRemoval?.data;
+  const brokenSynonymsKey = `${revision}:${brokenSynonymsOffset}:${brokenSynonymsAttempt}`;
+  const brokenSynonyms = brokenSynonymsRead?.key === brokenSynonymsKey ? brokenSynonymsRead : undefined;
+  const brokenSynonymsTotal = brokenSynonymsRead?.data?.total ?? 0;
   const updateInProgress = !!running;
   const { datasetKey, sourceNodeId: sourceRootId } = reference;
   const knownDataset = datasetKey ? referenceDatasets[datasetKey]
@@ -180,6 +213,35 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       .catch(() => { if (!controller.signal.aborted) setAssemblyNameCount(null); });
     return () => controller.abort();
   }, [apiUrl, inAssembly, revision]);
+
+  useEffect(() => {
+    if (deleteTid === undefined) return undefined;
+    const controller = new AbortController();
+    read<AssemblyRemovalPreview>(apiUrl, 'preview-assembly-removal', { tid: deleteTid }, { signal: controller.signal })
+      .then((data) => { if (!controller.signal.aborted) setRemovalRead({ key: removalKey, data }); })
+      .catch((err) => {
+        if (!controller.signal.aborted) setRemovalRead({ key: removalKey, error: messageFor(err) });
+      });
+    return () => controller.abort();
+  }, [apiUrl, deleteTid, removalKey]);
+
+  useEffect(() => {
+    if (!inAssembly) return undefined;
+    const controller = new AbortController();
+    read<Page<BrokenAssemblySynonym>>(apiUrl, 'broken-assembly-synonyms', {
+      offset: brokenSynonymsOffset, limit: brokenSynonymPageSize,
+    }, { signal: controller.signal }).then((data) => {
+      if (controller.signal.aborted) return;
+      if (brokenSynonymsOffset > 0 && brokenSynonymsOffset >= data.total) {
+        setBrokenSynonymsOffset(Math.max(0, Math.ceil(data.total / brokenSynonymPageSize) - 1) * brokenSynonymPageSize);
+      } else {
+        setBrokenSynonymsRead({ key: brokenSynonymsKey, data });
+      }
+    }).catch((err) => {
+      if (!controller.signal.aborted) setBrokenSynonymsRead({ key: brokenSynonymsKey, error: messageFor(err) });
+    });
+    return () => controller.abort();
+  }, [apiUrl, brokenSynonymsKey, brokenSynonymsOffset, inAssembly]);
 
   useLayoutEffect(() => {
     const sidebar = sidebarTarget?.closest<HTMLElement>('[data-taxonomy-sidebar]');
@@ -526,31 +588,49 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
   function closeDeleteDialog() {
     if (busy) return;
     setTaxonToDelete(undefined);
+    setRemovalRead(undefined);
     setError('');
   }
 
   function removeAssemblyName() {
-    if (!taxonToDelete) return;
+    if (!taxonToDelete || !removalPreview) return;
     const { node: { id, name }, parent } = taxonToDelete;
     const tid = Number(id);
     void mutate(async () => {
-      const result = await write<{ removedTids: number[] }>(apiUrl, csrfToken, 'remove-assembly-name', { tid });
+      const result = await write<{ removedTids: number[] }>(apiUrl, csrfToken, 'remove-assembly-name', {
+        tid, confirmation: removalPreview.confirmation,
+      }).catch((err) => {
+        setRemovalAttempt((current) => current + 1);
+        throw err;
+      });
       const removedTids = result.removedTids ?? [tid];
       setTaxonToDelete(undefined);
+      setRemovalRead(undefined);
       setPendingName(undefined);
       setQueueRevision((current) => current + 1);
       const url = new URL(window.location.href);
-      if (parent === null) url.searchParams.delete('tid');
-      else url.searchParams.set('tid', String(parent));
+      const survivingParent = removedTids.includes(Number(parent)) ? null : parent;
+      if (survivingParent === null) url.searchParams.delete('tid');
+      else url.searchParams.set('tid', String(survivingParent));
       window.history.replaceState(window.history.state, '', url.href);
       selectTaxon(null);
-      setExpandAfterRemoval(parent === null ? undefined : {
-        id: String(parent), revision: revision + 1,
+      setExpandAfterRemoval(survivingParent === null ? undefined : {
+        id: String(survivingParent), revision: revision + 1,
       });
       setRevision((current) => current + 1);
       setNotice(removedTids.length > 1
         ? `${removedTids.length.toLocaleString()} names were removed from Assembled Taxonomy.`
         : `${name} was removed from Assembled Taxonomy.`);
+    });
+  }
+
+  function relinkAssemblySynonym({ tid, name, acceptedTid, acceptedName }: BrokenAssemblySynonym) {
+    void mutate(async () => {
+      await write(apiUrl, csrfToken, 'relink-assembly-synonym', { tid, acceptedTid });
+      setPendingName(undefined);
+      setQueueRevision((current) => current + 1);
+      refreshView();
+      setNotice(`${name} was relinked to ${acceptedName}.`);
     });
   }
 
@@ -772,6 +852,16 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               Use selected reference for this name
             </button>
           )}
+          {inAssembly && (brokenSynonymsTotal > 0 || !!brokenSynonymsRead?.error) && (
+            <button
+              type="button"
+              className={styles.button}
+              disabled={busy}
+              onClick={() => setBrokenSynonymsOpen(true)}
+            >
+              Relink synonyms{brokenSynonymsTotal > 0 ? ` (${brokenSynonymsTotal.toLocaleString()})` : ''}
+            </button>
+          )}
           {tab === 'Sectors' && (
             <button
               type="button"
@@ -841,7 +931,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
         {inAssembly && <div ref={setTreeStatusTarget} className={styles.treeStatuses} />}
       </div>
 
-      {error && !taxonToDelete && (
+      {error && !taxonToDelete && !brokenSynonymsOpen && (
         <EditorMessage message={error} role="alert" onDismiss={() => setError('')} />
       )}
       {notice && (
@@ -896,6 +986,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                 onOpenAssemblySource={openAssemblySource}
                 onDeleteNode={busy ? undefined : (node, parent) => {
                   setError('');
+                  setRemovalRead(undefined);
                   setTaxonToDelete({ node, parent });
                 }}
                 onReferenceDrop={sourceDataset && !busy ? dropReference : undefined}
@@ -1146,15 +1237,121 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               from the removed names.
               Names still present in the NEON taxonomy, occurrences, or determinations will return to Unmapped Names.
             </p>
+            {!pendingRemoval && <p role="status">Checking the branch and its synonym links…</p>}
+            {pendingRemoval?.error && (
+              <div className={styles.actions}>
+                <p className={styles.error} role="alert">{pendingRemoval.error}</p>
+                <button type="button" className={styles.button} onClick={() => setRemovalAttempt((n) => n + 1)}>
+                  Retry check
+                </button>
+              </div>
+            )}
+            {removalPreview && (
+              <>
+                <p>{removalPreview.removedCount.toLocaleString()} {removalPreview.removedCount === 1 ? 'name' : 'names'} will be removed.</p>
+                {removalPreview.extraValidNames.length > 0 && (
+                  <p>
+                    This includes {removalPreview.extraValidNames.slice(0, 5).map(({ name }) => name).join(', ')}
+                    {removalPreview.extraValidNames.length > 5 && ` and ${removalPreview.extraValidNames.length - 5} more`},
+                    added outside the branch for synonyms being removed.
+                  </p>
+                )}
+                {removalPreview.brokenSynonymCount > 0 && (
+                  <div className={styles.notice}>
+                    <p role="alert">
+                      <strong>
+                        {removalPreview.brokenSynonymCount.toLocaleString()}{' '}
+                        {removalPreview.brokenSynonymCount === 1 ? 'synonym link' : 'synonym links'} outside this branch will break.
+                      </strong>
+                    </p>
+                    <ul>
+                      {removalPreview.brokenSynonyms.slice(0, 5).map(({ tid, acceptedTid, name, acceptedName }) => (
+                        <li key={`${tid}:${acceptedTid}`}>{name} → {acceptedName}</li>
+                      ))}
+                      {removalPreview.brokenSynonymCount > 5 && (
+                        <li>And {(removalPreview.brokenSynonymCount - 5).toLocaleString()} more</li>
+                      )}
+                    </ul>
+                    <p>Use Relink synonyms in Assembly to restore these links later.</p>
+                  </div>
+                )}
+              </>
+            )}
             {error && <p className={styles.error} role="alert">{error}</p>}
             <div className={styles.actions}>
               <button type="button" className={styles.button} onClick={closeDeleteDialog} disabled={busy}>
                 Cancel
               </button>
-              <button type="button" className={styles.primary} onClick={removeAssemblyName} disabled={busy}>
+              <button type="button" className={styles.primary} onClick={removeAssemblyName} disabled={busy || !removalPreview}>
                 Delete branch
               </button>
             </div>
+          </div>
+        </EditorDialog>
+      )}
+      {inAssembly && brokenSynonymsOpen && (
+        <EditorDialog
+          title="Relink synonyms"
+          onClose={() => { setBrokenSynonymsOpen(false); setError(''); }}
+          busy={busy}
+        >
+          <div className={styles.form}>
+            <p>Relinking restores the valid name and the parents needed to place it in Assembly.</p>
+            {error && <p className={styles.error} role="alert">{error}</p>}
+            {!brokenSynonyms && <p role="status">Loading synonym links…</p>}
+            {brokenSynonyms?.error && (
+              <div className={styles.actions}>
+                <p className={styles.error} role="alert">{brokenSynonyms.error}</p>
+                <button type="button" className={styles.button} onClick={() => setBrokenSynonymsAttempt((n) => n + 1)}>
+                  Retry
+                </button>
+              </div>
+            )}
+            {brokenSynonyms?.data && (brokenSynonyms.data.total === 0 ? (
+              <p role="status">All synonym links are resolved.</p>
+            ) : (
+              <>
+                <div className={styles.tableScroll}>
+                  <table className={styles.table}>
+                    <thead><tr><th scope="col">Synonym</th><th scope="col">Valid name</th><th scope="col">Action</th></tr></thead>
+                    <tbody>
+                      {brokenSynonyms.data.items.map((link) => (
+                        <tr key={`${link.tid}:${link.acceptedTid}`}>
+                          <td>{link.name}{link.author && <span className={styles.muted}> {link.author}</span>}</td>
+                          <td>
+                            {link.acceptedName}
+                            {link.acceptedAuthor && <span className={styles.muted}> {link.acceptedAuthor}</span>}
+                          </td>
+                          <td><button
+                            type="button"
+                            className={styles.button}
+                            aria-label={`Relink ${link.name} to ${link.acceptedName}`}
+                            onClick={() => relinkAssemblySynonym(link)}
+                            disabled={busy}
+                          >Relink</button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                {brokenSynonyms.data.total > brokenSynonymPageSize && (
+                  <div className={styles.actions}>
+                    <button
+                      type="button"
+                      className={styles.button}
+                      disabled={busy || brokenSynonymsOffset === 0}
+                      onClick={() => setBrokenSynonymsOffset((current) => current - brokenSynonymPageSize)}
+                    >Previous</button>
+                    <button
+                      type="button"
+                      className={styles.button}
+                      disabled={busy || brokenSynonymsOffset + brokenSynonymPageSize >= brokenSynonyms.data.total}
+                      onClick={() => setBrokenSynonymsOffset((current) => current + brokenSynonymPageSize)}
+                    >Next</button>
+                  </div>
+                )}
+              </>
+            ))}
           </div>
         </EditorDialog>
       )}
