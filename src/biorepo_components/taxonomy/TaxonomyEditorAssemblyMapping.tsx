@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { FormControlLabel, Switch } from '@mui/material';
 import { EditorDialog } from './TaxonomyEditorDialogs';
 import { messageFor, read, write } from './TaxonomyEditorApi';
 import type { EditorNode, Page, SourceDataset } from './TaxonomyEditorApi';
@@ -206,7 +207,7 @@ export function ReferenceCoverage({
       {loading ? (
         <div className={mappingStyles.coverageProgress}>
           <div className={mappingStyles.coveragePhase}>
-            <p className={styles.muted} role="status">{phase}</p>
+            <span className={styles.muted} role="status">{phase}</span>
             {amount && <span className={styles.muted}>{amount}</span>}
           </div>
           <div className={mappingStyles.coverageTrack} role="progressbar" aria-label={phase}
@@ -217,25 +218,27 @@ export function ReferenceCoverage({
         </div>
       ) : (
         <div className={mappingStyles.coverageStatus} role="status">
-          <p className={styles.muted}>
+          <span className={styles.muted}>
             {coverage ? <>Coverage <strong>{coverage.percentage.toLocaleString()}%</strong></> : 'Coverage unavailable'}
             {error && <span className={mappingStyles.coverageError}>{error}</span>}
-          </p>
+          </span>
           {error && <button type="button" className={`${styles.button} ${mappingStyles.coverageRetry}`} onClick={onRetry}>Retry</button>}
         </div>
       )}
-      <label
-        className={mappingStyles.filter}
+      <FormControlLabel
+        label="Unmapped names only"
+        disabled={!coverage}
         title={coverage ? undefined : 'The full reference is shown until coverage is available.'}
-      >
-        <input
-          type="checkbox"
-          checked={filtered}
-          disabled={!coverage}
-          onChange={(event) => onFilter(event.target.checked)}
-        />
-        Unmapped names only
-      </label>
+        sx={{ m: 0, columnGap: 0.5, '& .MuiFormControlLabel-label': { fontSize: 'inherit' } }}
+        control={(
+          <Switch
+            size="small"
+            checked={filtered}
+            onChange={(event) => onFilter(event.target.checked)}
+            slotProps={{ input: { role: 'switch' } }}
+          />
+        )}
+      />
     </div>
   );
 }

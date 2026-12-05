@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import type { DragEvent, KeyboardEvent, ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import AccountTree from '@mui/icons-material/AccountTree';
 import Cancel from '@mui/icons-material/Cancel';
 import MergeType from '@mui/icons-material/MergeType';
@@ -41,7 +42,7 @@ interface TreeProps {
   selectedName?: string;
   selectedLineage?: TreeNode[];
   requestedSearch?: { name: string };
-  beforeTree?: ReactNode;
+  statusTarget?: HTMLElement | null;
   beforeNodes?: ReactNode;
   assembly?: boolean;
   onSelect: (node: EditorNode) => void;
@@ -188,7 +189,7 @@ function scrollToSelected(root: HTMLDivElement | null) {
 
 function SourceTreeStatus({ children }: { children: ReactNode }) {
   return (
-    <Box className={styles.muted} role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1, my: 1 }}>
+    <Box className={styles.muted} role="status" sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
       <CircularProgress size={14} aria-hidden="true" />
       {children}
     </Box>
@@ -205,13 +206,13 @@ function assemblyNode(node: AssemblyNode): TreeNode {
 }
 
 export function TaxonomyAssemblyTree({
-  colApiUrl, revision, navigationVersion, selectedName, beforeTree, beforeNodes, onSelectionChange, onReferenceDrop,
+  colApiUrl, revision, navigationVersion, selectedName, statusTarget, beforeNodes, onSelectionChange, onReferenceDrop,
 }: {
   colApiUrl: string;
   revision: number;
   navigationVersion: number;
   selectedName?: string;
-  beforeTree?: ReactNode;
+  statusTarget?: HTMLElement | null;
   beforeNodes?: ReactNode;
   onSelectionChange: (tid: number | null) => void;
   onReferenceDrop?: (tid: number, source: string) => void;
@@ -276,7 +277,7 @@ export function TaxonomyAssemblyTree({
       search={search}
       selected={tid}
       selectedName={selectedName}
-      beforeTree={beforeTree}
+      statusTarget={statusTarget}
       beforeNodes={beforeNodes}
       onSelect={select}
       onReferenceDrop={onReferenceDrop}
@@ -294,7 +295,7 @@ export default function TaxonomyEditorTree({
   selectedName,
   selectedLineage,
   requestedSearch,
-  beforeTree,
+  statusTarget,
   beforeNodes,
   assembly = false,
   onSelect,
@@ -670,6 +671,18 @@ export default function TaxonomyEditorTree({
     );
   }
 
+  const status = (
+    <>
+      {term.length >= 2 && (matching
+        ? matching.error
+          ? <span className={styles.error} role="alert">{matching.error}</span>
+          : !matching.items.length && <span className={styles.muted} role="status">No matching taxa.</span>
+        : <SourceTreeStatus>Searching {assembly ? 'Assembly' : 'reference'} names…</SourceTreeStatus>)}
+      {revealing && <SourceTreeStatus>Opening {assembly ? 'Assembly' : 'reference'} branch…</SourceTreeStatus>}
+      {revealError && <span className={styles.error} role="alert">{revealError}</span>}
+    </>
+  );
+
   return (
     <>
       <Autocomplete
@@ -706,7 +719,7 @@ export default function TaxonomyEditorTree({
         sx={{
           ...(assembly
             ? { mb: 1, '& .MuiOutlinedInput-root': { borderRadius: '6px' } }
-            : { mt: 1 }),
+            : { mt: 1, mb: 'var(--tax-control-gap)' }),
           '& .MuiAutocomplete-clearIndicator': {
             visibility: 'visible',
             color: 'action.disabled',
@@ -714,14 +727,7 @@ export default function TaxonomyEditorTree({
           },
         }}
       />
-      {beforeTree}
-      {term.length >= 2 && (matching
-        ? matching.error
-          ? <p className={styles.error} role="alert">{matching.error}</p>
-          : !matching.items.length && <p className={styles.muted} role="status">No matching taxa.</p>
-        : <SourceTreeStatus>Searching {assembly ? 'Assembly' : 'reference'} names…</SourceTreeStatus>)}
-      {revealing && <SourceTreeStatus>Opening {assembly ? 'Assembly' : 'reference'} branch…</SourceTreeStatus>}
-      {revealError && <p className={styles.error} role="alert">{revealError}</p>}
+      {statusTarget ? createPortal(status, statusTarget) : status}
       <Box
         ref={tree}
         className={styles.treeViewport}

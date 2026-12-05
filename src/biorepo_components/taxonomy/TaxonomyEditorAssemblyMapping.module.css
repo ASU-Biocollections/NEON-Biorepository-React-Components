@@ -1,11 +1,8 @@
-.pending, .referenceOptions {
+.pending {
   display: grid;
-  gap: 7px;
+  gap: var(--tax-control-gap);
   min-inline-size: 0;
   padding-block: 7px;
-}
-.pending {
-  gap: var(--tax-control-gap);
   padding-block-start: var(--tax-workspace-inset);
 }
 .pending > input[type='search'] {
@@ -24,22 +21,29 @@
   }
   :global(#neon-taxonomy-unmapped-sidebar) .queueViewport { max-block-size: none; }
 }
-.pending p, .referenceOptions p { margin: 0; }
+.pending p { margin: 0; }
 .rootTarget {
   border: 1px dashed var(--tax-border);
   border-radius: 4px;
   color: var(--tax-muted);
   font-size: 13px;
   line-height: calc(var(--tax-control-height) - 2px);
-  margin-block-end: 4px;
+  margin-block-end: var(--tax-control-gap);
   overflow: hidden;
   padding-inline: 8px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.referenceOptions { font-size: 13px; }
+.referenceOptions {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: 13px;
+  gap: 4px 12px;
+  min-inline-size: 0;
+}
 .coverageStatus { align-items: center; display: flex; gap: 6px; }
-.coverageProgress { display: grid; gap: 4px; }
+.coverageProgress { display: grid; gap: 4px; min-inline-size: min(100%, 12rem); }
 .coveragePhase { display: flex; flex-wrap: wrap; gap: 2px 8px; justify-content: space-between; }
 .coverageTrack { background: var(--tax-border); border-radius: 3px; height: 5px; overflow: hidden; }
 .coverageFill, .coverageActivity { background: var(--tax-primary); border-radius: inherit; display: block; height: 100%; }
@@ -58,8 +62,8 @@
   .coverageFill { transition: none; }
   .coverageActivity { animation: none; margin-inline: auto; }
 }
-.filter, .rules label { align-items: start; display: flex; gap: 6px; }
-.filter input, .rules input {
+.rules label { align-items: start; display: flex; gap: 6px; }
+.rules input {
   accent-color: var(--tax-primary);
   flex: 0 0 auto;
   min-height: 0 !important;

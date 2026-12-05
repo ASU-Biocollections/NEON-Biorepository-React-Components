@@ -112,6 +112,7 @@ function EditorMessage({ message, role, onDismiss }: {
 
 export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorProps) {
   const [toolbarTarget, setToolbarTarget] = useState<HTMLDivElement | null>(null);
+  const [treeStatusTarget, setTreeStatusTarget] = useState<HTMLDivElement | null>(null);
   const toolbar = useRef<HTMLDivElement>(null);
   const workspace = useRef<HTMLDivElement>(null);
   const [sidebarTarget] = useState(() => typeof document === 'undefined' ? null
@@ -675,13 +676,44 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
 
   return (
     <div className={styles.editor} data-taxonomy-assembly={inAssembly || undefined}>
-      <div ref={toolbar} className={`${styles.toolbar}${sidebarTarget ? ` ${styles.toolbarWithSidebar}` : ''}`}>
+      <div
+        ref={toolbar}
+        className={[
+          styles.toolbar,
+          sidebarTarget && styles.toolbarWithSidebar,
+          inAssembly && sourceDataset && styles.toolbarWithReference,
+        ].filter(Boolean).join(' ')}
+      >
         <div
           ref={setToolbarTarget}
           className={styles.toolbarActions}
           role="group"
           aria-label={`${tab} actions`}
         >
+          {inAssembly && sourceDataset && (
+            <>
+              <ReferenceCoverage
+                coverage={referenceCoverage.data}
+                loading={referenceCoverage.loading}
+                work={referenceCoverage.work}
+                error={referenceCoverage.error}
+                onRetry={referenceCoverage.retry}
+                filtered={onlyUnmapped}
+                onFilter={setOnlyUnmapped}
+              />
+              {pendingName && pendingName.outcome !== 'matched'
+                && (typeof pendingName.id === 'string' || (scanRunId && pendingName.scanCandidateId)) && (
+                  <button
+                    type="button"
+                    className={styles.button}
+                    disabled={!sourceNode || busy}
+                    onClick={chooseReferenceMatch}
+                  >
+                    Use selected reference for this name
+                  </button>
+                )}
+            </>
+          )}
           {tab === 'Sectors' && (
             <button
               type="button"
@@ -748,6 +780,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
             </span>
           )}
         </div>
+        {inAssembly && <div ref={setTreeStatusTarget} className={styles.treeStatuses} />}
       </div>
 
       {error && (
@@ -780,7 +813,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
 
       {inAssembly && (
         <>
-          {sidebarTarget && createPortal(<div className={styles.editor}>{pendingNames}</div>, sidebarTarget)}
+          {sidebarTarget ? createPortal(<div className={styles.editor}>{pendingNames}</div>, sidebarTarget) : pendingNames}
           <div ref={workspace} className={`${styles.assemblyWorkspace}${sidebarTarget ? ` ${styles.workspaceWithSidebar}` : ''}`}>
             <section className={styles.assemblyPane} aria-label="Biorepository assembly">
               <div className={styles.sectionHeading}>
@@ -793,7 +826,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                 selectedName={selected?.name}
                 onSelectionChange={selectTaxon}
                 onReferenceDrop={sourceDataset && !busy ? dropReference : undefined}
-                beforeTree={!sidebarTarget && pendingNames}
+                statusTarget={treeStatusTarget}
                 beforeNodes={sourceDataset && (
                   <div
                     className={mappingStyles.rootTarget}
@@ -848,32 +881,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   onMapNode={sectorTarget !== undefined && !busy
                     ? (node) => previewReference(node, sectorTarget) : undefined}
                   onSelect={selectSourceNode}
-                  beforeTree={(
-                    <>
-                      <ReferenceCoverage
-                        coverage={referenceCoverage.data}
-                        loading={referenceCoverage.loading}
-                        work={referenceCoverage.work}
-                        error={referenceCoverage.error}
-                        onRetry={referenceCoverage.retry}
-                        filtered={onlyUnmapped}
-                        onFilter={setOnlyUnmapped}
-                      />
-                      {pendingName && pendingName.outcome !== 'matched'
-                        && (typeof pendingName.id === 'string' || (scanRunId && pendingName.scanCandidateId)) && (
-                          <div className={`${styles.actions} ${styles.mappingActions}`}>
-                            <button
-                              type="button"
-                              className={styles.button}
-                              disabled={!sourceNode || busy}
-                              onClick={chooseReferenceMatch}
-                            >
-                              Use selected reference for this name
-                            </button>
-                          </div>
-                        )}
-                    </>
-                  )}
+                  statusTarget={treeStatusTarget}
                 />
               )}
             </section>

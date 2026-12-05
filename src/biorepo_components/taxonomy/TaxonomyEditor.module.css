@@ -62,6 +62,29 @@
   min-width: 0;
 }
 
+.toolbarWithReference {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+}
+.toolbarWithReference .toolbarActions {
+  align-items: center;
+  gap: 4px 12px;
+  max-inline-size: 100%;
+}
+.toolbarWithReference .toolbarNavigation { margin-inline-start: auto; max-inline-size: 100%; }
+.treeStatuses {
+  align-items: center;
+  display: flex;
+  flex: 0 0 100%;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  grid-column: 1 / -1;
+  min-inline-size: 0;
+}
+.treeStatuses:empty { display: none; }
+.treeStatuses .error { margin: 0; overflow-wrap: anywhere; }
+
 .nav { display: flex; flex-wrap: wrap; justify-content: flex-end; }
 
 .tab {
@@ -176,8 +199,6 @@
   padding: 2px 7px;
 }
 .sectionHeading .button svg { font-size: 15px; }
-
-.mappingActions { margin-block: 6px; }
 
 .panel {
   background: var(--tax-paper);
