@@ -1226,16 +1226,16 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
       )}
       {taxonToDelete && (
         <EditorDialog
-          title={`Delete ${taxonToDelete.node.name} from Assembled Taxonomy?`}
+          title={`Delete ${taxonToDelete.node.name}?`}
           onClose={closeDeleteDialog}
           busy={busy}
+          variant="warning"
         >
-          <div className={styles.form}>
+          <div className={styles.warningBody}>
             <p>
-              This removes the selected name and all its descendants from Assembled Taxonomy.
-              This clears source assignments on that branch and unlinks occurrence associations
-              from the removed names.
-              Names still present in the NEON taxonomy, occurrences, or determinations will return to Unmapped Names.
+              This removes the name and its descendants from Assembled Taxonomy, clears their source assignments,
+              and unlinks their occurrence associations.
+              Names still found in the NEON taxonomy, occurrences, or determinations return to Unmapped Names.
             </p>
             {!pendingRemoval && <p role="status">Checking the branch and its synonym links…</p>}
             {pendingRemoval?.error && (
@@ -1248,7 +1248,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
             )}
             {removalPreview && (
               <>
-                <p>{removalPreview.removedCount.toLocaleString()} {removalPreview.removedCount === 1 ? 'name' : 'names'} will be removed.</p>
+                <p><strong>{removalPreview.removedCount.toLocaleString()} {removalPreview.removedCount === 1 ? 'name' : 'names'} will be removed.</strong></p>
                 {removalPreview.extraValidNames.length > 0 && (
                   <p>
                     This includes {removalPreview.extraValidNames.slice(0, 5).map(({ name }) => name).join(', ')}
@@ -1257,7 +1257,7 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
                   </p>
                 )}
                 {removalPreview.brokenSynonymCount > 0 && (
-                  <div className={styles.notice}>
+                  <div className={styles.warningImpact}>
                     <p role="alert">
                       <strong>
                         {removalPreview.brokenSynonymCount.toLocaleString()}{' '}
@@ -1278,14 +1278,14 @@ export default function TaxonomyEditor({ apiUrl, colApiUrl, csrfToken }: EditorP
               </>
             )}
             {error && <p className={styles.error} role="alert">{error}</p>}
-            <div className={styles.actions}>
-              <button type="button" className={styles.button} onClick={closeDeleteDialog} disabled={busy}>
-                Cancel
-              </button>
-              <button type="button" className={styles.primary} onClick={removeAssemblyName} disabled={busy || !removalPreview}>
-                Delete branch
-              </button>
-            </div>
+          </div>
+          <div className={`${styles.actions} ${styles.warningFooter}`}>
+            <button type="button" className={styles.button} onClick={closeDeleteDialog} disabled={busy}>
+              Cancel
+            </button>
+            <button type="button" className={styles.primary} onClick={removeAssemblyName} disabled={busy || !removalPreview}>
+              Delete branch
+            </button>
           </div>
         </EditorDialog>
       )}

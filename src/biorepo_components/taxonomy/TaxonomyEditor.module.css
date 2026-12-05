@@ -345,6 +345,38 @@
 }
 
 .dialog::backdrop { background: rgb(16 31 45 / 48%); }
+
+.warningDialog {
+  --warning-accent: #b09074;
+  --warning-divider: #d9d5cf;
+  background: #f7f2ec;
+  border-color: var(--warning-accent);
+  color: #241f1b;
+  font-size: 14px;
+  line-height: 1.5;
+  padding-inline: 18px;
+  width: min(520px, calc(100vw - 32px));
+}
+
+.warningHeader {
+  align-items: center;
+  border-block-end: 1px solid var(--warning-divider);
+  display: flex;
+  gap: 10px;
+  padding-block: 14px 12px;
+}
+
+.warningHeader .warningIcon { color: var(--warning-accent); flex: none; font-size: 24px; }
+.warningTitle { font-size: 16px; font-weight: 650; line-height: 1.35; overflow-wrap: anywhere; }
+.warningBody { display: grid; gap: 10px; padding-block: 13px 14px; }
+.warningBody p { font: inherit; margin: 0; }
+.warningBody p:not(.error) { color: inherit; }
+.warningImpact { border-inline-start: 2px solid var(--warning-accent); display: grid; gap: 5px; padding-inline-start: 10px; }
+.warningImpact ul { margin: 0; padding-inline-start: 18px; }
+.warningFooter { border-block-start: 1px solid var(--warning-divider); justify-content: flex-end; padding-block: 10px 12px; }
+.warningFooter .button { background: transparent; border-color: var(--warning-divider); }
+.warningFooter .button:hover:not(:disabled) { border-color: var(--warning-accent); }
+
 .form { display: grid; gap: 12px; padding: 14px; }
 .field { display: grid; gap: 4px; margin: 0; }
 .field > label, label.field { font-weight: 600; }

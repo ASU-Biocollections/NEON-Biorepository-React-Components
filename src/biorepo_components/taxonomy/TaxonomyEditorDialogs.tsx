@@ -4,6 +4,7 @@ import React, {
   useEffect, useId, useRef, useState,
 } from 'react';
 import type { SubmitEvent, ReactNode } from 'react';
+import Warning from '@mui/icons-material/Warning';
 import {
   messageFor, read, readTaxa, readTaxon, write,
 } from './TaxonomyEditorApi';
@@ -15,14 +16,16 @@ interface DialogProps {
   title: string;
   children: ReactNode;
   busy?: boolean;
+  variant?: 'warning';
   onClose: () => void;
 }
 
 export function EditorDialog({
-  title, children, busy, onClose,
+  title, children, busy, onClose, variant,
 }: DialogProps) {
   const titleId = useId();
   const ref = useRef<HTMLDialogElement>(null);
+  const warning = variant === 'warning';
   useEffect(() => {
     const dialog = ref.current;
     dialog?.showModal();
@@ -33,21 +36,26 @@ export function EditorDialog({
   return (
     <dialog
       ref={ref}
-      className={styles.dialog}
+      className={warning ? `${styles.dialog} ${styles.warningDialog}` : styles.dialog}
       aria-labelledby={titleId}
       onCancel={(event) => {
         event.preventDefault();
         if (!busy) onClose();
       }}
     >
-      <div className={styles.panelHeader}>
-        <h2 id={titleId} className={styles.panelTitle}>
-          {title}
-        </h2>
-        <button type="button" className={styles.button} disabled={busy} onClick={onClose}>
-          Close
-        </button>
-      </div>
+      {warning ? (
+        <div className={styles.warningHeader}>
+          <Warning className={styles.warningIcon} aria-hidden="true" />
+          <div id={titleId} className={styles.warningTitle} role="heading" aria-level={2}>{title}</div>
+        </div>
+      ) : (
+        <div className={styles.panelHeader}>
+          <h2 id={titleId} className={styles.panelTitle}>{title}</h2>
+          <button type="button" className={styles.button} disabled={busy} onClick={onClose}>
+            Close
+          </button>
+        </div>
+      )}
       {children}
     </dialog>
   );
