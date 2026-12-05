@@ -260,6 +260,7 @@ export interface PendingAssemblyName {
   kind?: 'neon' | 'occurrence' | 'determination' | 'sample';
   name: string;
   author?: string | null;
+  qualifiers?: string[];
   group?: string | null;
   code?: string | null;
   taxonCode?: string | null;
@@ -438,6 +439,9 @@ export function AssemblyPendingNames({
                       {name.author && <span className={styles.author}> {name.author}</span>}
                     </span>
                     {sources.length > 0 && <span className={mappingStyles.queueDetail}>{sources.join(' · ')}</span>}
+                    {!!name.qualifiers?.length && (
+                      <span className={mappingStyles.queueDetail}>Identification qualifiers: {name.qualifiers.join(', ')}</span>
+                    )}
                     {name.reason && <span className={mappingStyles.queueDetail}>{name.reason}</span>}
                   </button>
                 </li>
