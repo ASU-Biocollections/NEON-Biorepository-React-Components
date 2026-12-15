@@ -1001,9 +1001,20 @@ const SiteMapTable = () => {
     Container: Box,
     // eslint-disable-next-line react/no-unstable-nested-components
     Toolbar: (toolbarProps) => (
-      <div className={toolbarClassName} data-selenium="sitemap-table-toolbar">
+      // #neon edit
+      <div
+        className={toolbarClassName}
+        data-selenium="sitemap-table-toolbar"
+        onKeyDownCapture={(event) => {
+          if (event.key === 'Enter'
+            && event.target.placeholder === `Search ${focus.toLowerCase()} in view`) {
+            event.preventDefault();
+          }
+        }}
+      >
         <MTableToolbar {...toolbarProps} classes={{ title: classes.tableTitle }} />
       </div>
+      // #end neon edit
     ),
     // eslint-disable-next-line react/no-unstable-nested-components
     FilterRow: (filterRowProps) => (
