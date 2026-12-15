@@ -160,13 +160,11 @@ export default function BiorepoPage() {
       {(isSampleCatalog || isCollectionProfile) && (
         <GlobalStyles styles={(theme) => ({
           '.catalog-sidebar > div > .MuiDivider-root': { display: 'none' },
-          // #neon edit
           // Move the desktop scrollbar outward without shifting or widening the filters.
           '.catalog-sidebar > .neon__sidebar-sticky': {
             marginRight: theme.spacing(-3),
             paddingRight: theme.spacing(3),
           },
-          // #end neon edit
           '.profile-sidebar': { paddingTop: '24px' },
           '.profile-sidebar + [data-selenium="neon-page.content"]': {
             paddingTop: '16px',
