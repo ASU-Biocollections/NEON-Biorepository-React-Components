@@ -160,7 +160,6 @@ export default function BiorepoPage() {
       {(isSampleCatalog || isCollectionProfile) && (
         <GlobalStyles styles={(theme) => ({
           '.catalog-sidebar > div > .MuiDivider-root': { display: 'none' },
-          // Move the desktop scrollbar outward without shifting or widening the filters.
           '.catalog-sidebar > .neon__sidebar-sticky': {
             marginRight: theme.spacing(-3),
             paddingRight: theme.spacing(3),
