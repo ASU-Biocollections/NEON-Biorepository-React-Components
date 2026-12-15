@@ -160,6 +160,10 @@ export default function BiorepoPage() {
       {(isSampleCatalog || isCollectionProfile) && (
         <GlobalStyles styles={(theme) => ({
           '.catalog-sidebar > div > .MuiDivider-root': { display: 'none' },
+          '.catalog-sidebar > .neon__sidebar-sticky': {
+            marginRight: theme.spacing(-3),
+            paddingRight: theme.spacing(3),
+          },
           '.profile-sidebar': { paddingTop: '24px' },
           '.profile-sidebar + [data-selenium="neon-page.content"]': {
             paddingTop: '16px',
