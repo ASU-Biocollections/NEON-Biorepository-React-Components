@@ -935,7 +935,7 @@ export function CollectionProfile({
             resources={resources}
             quickStartGuide={profile.quickStartGuide}
             clientRoot={clientRoot}
-            sampleTypeTitle={profile.title}
+            sampleTypeTitle={profile.collectionName || profile.title}
             sampleTypeCode={profile.code}
           />
         </section>
