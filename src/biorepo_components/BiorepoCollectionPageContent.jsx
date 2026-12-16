@@ -192,7 +192,14 @@ function ExpandableRelatedList({ id, children }) {
 }
 
 function Documentation({ resources, quickStartGuide, clientRoot, sampleTypeTitle, sampleTypeCode }) {
-  const guideUrl = safeUrl(profileResourceUrl(quickStartGuide?.url, clientRoot));
+  const guideUrl = useMemo(() => {
+    const url = safeUrl(profileResourceUrl(quickStartGuide?.url, clientRoot));
+    if (!url) return url;
+    const parsedUrl = new URL(url, window.location.origin);
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (timezone) parsedUrl.searchParams.set("citationTimezone", timezone);
+    return parsedUrl.href;
+  }, [quickStartGuide?.url, clientRoot]);
   const providedGuideSize = Number.isInteger(quickStartGuide?.sizeBytes) && quickStartGuide.sizeBytes > 0
     ? quickStartGuide.sizeBytes
     : null;
