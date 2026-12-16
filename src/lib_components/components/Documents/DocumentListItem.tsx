@@ -516,7 +516,7 @@ const DocumentListItem: React.FC<DocumentListItemProps> = (
     if (appliedDocument.size) {
       sizeDisplay = (
         <span title={`${estimatedSize ? 'estimated ' : ''}file size: ${DocumentService.formatBytes(appliedDocument.size)}`}>
-          {estimatedSize ? '~' : ''}{DocumentService.formatBytes(appliedDocument.size)}
+          {DocumentService.formatBytes(appliedDocument.size)}
         </span>
       );
     }
