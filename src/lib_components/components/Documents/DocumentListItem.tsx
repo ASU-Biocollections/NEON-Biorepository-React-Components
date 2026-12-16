@@ -292,6 +292,8 @@ export interface DocumentListItemProps {
   fetchVariants?: Nullable<boolean>;
   enableVariantChips?: Nullable<boolean>;
   containerComponent?: Undef<React.ElementType<React.HTMLAttributes<HTMLDivElement>>>;
+  directDownloadUrl?: string;
+  estimatedSize?: boolean;
 }
 
 const DocumentListItem: React.FC<DocumentListItemProps> = (
@@ -305,6 +307,8 @@ const DocumentListItem: React.FC<DocumentListItemProps> = (
     fetchVariants,
     enableVariantChips,
     containerComponent,
+    directDownloadUrl,
+    estimatedSize,
   }: DocumentListItemProps = props;
   const containerRef: React.RefObject<HTMLDivElement|HTMLAnchorElement|undefined> = useRef(
     undefined,
@@ -507,8 +511,8 @@ const DocumentListItem: React.FC<DocumentListItemProps> = (
     let sizeDisplay = (<span><i>n/a</i></span>);
     if (appliedDocument.size) {
       sizeDisplay = (
-        <span title={`file size: ${DocumentService.formatBytes(appliedDocument.size)}`}>
-          {DocumentService.formatBytes(appliedDocument.size)}
+        <span title={`${estimatedSize ? 'estimated ' : ''}file size: ${DocumentService.formatBytes(appliedDocument.size)}`}>
+          {estimatedSize ? '~' : ''}{DocumentService.formatBytes(appliedDocument.size)}
         </span>
       );
     }
@@ -554,6 +558,33 @@ const DocumentListItem: React.FC<DocumentListItemProps> = (
   };
   const renderAction = (): React.JSX.Element|null => {
     if (!(enableDownloadButton === true)) return null;
+    if (directDownloadUrl) {
+      return (
+        <div className={classes.listItemSecondaryActionContainer}>
+          {fullSecondaryAction ? (
+            <Button
+              fullWidth
+              variant="outlined"
+              href={directDownloadUrl}
+              startIcon={<DownloadIcon fontSize="small" />}
+            >
+              Download {typeTitleString}
+            </Button>
+          ) : (
+            <Tooltip placement="top" title={`Download ${appliedDocument.name}`}>
+              <IconButton
+                color="primary"
+                href={directDownloadUrl}
+                size="large"
+                aria-label={`Download ${appliedDocument.name}`}
+              >
+                <DownloadIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
+        </div>
+      );
+    }
     if (isFetchingVariants) {
       return (
         <div className={classes.listItemSecondaryActionContainer}>

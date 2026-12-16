@@ -191,9 +191,27 @@ function ExpandableRelatedList({ id, children }) {
   );
 }
 
-function Documentation({ resources, quickStartGuide, clientRoot, sampleTypeTitle }) {
+function Documentation({ resources, quickStartGuide, clientRoot, sampleTypeTitle, sampleTypeCode }) {
   const guideUrl = safeUrl(profileResourceUrl(quickStartGuide?.url, clientRoot));
-  const guideHtmlUrl = safeUrl(profileResourceUrl(quickStartGuide?.htmlUrl, clientRoot));
+  const providedGuideSize = Number.isInteger(quickStartGuide?.sizeBytes) && quickStartGuide.sizeBytes > 0
+    ? quickStartGuide.sizeBytes
+    : null;
+  const [guideSize, setGuideSize] = useState(null);
+  const guideSizeBytes = providedGuideSize ?? (guideSize && guideSize.url === guideUrl ? guideSize.bytes : null);
+  useEffect(() => {
+    if (!guideUrl || providedGuideSize !== null) return;
+    const controller = new AbortController();
+    fetch(guideUrl, { method: "HEAD", signal: controller.signal })
+      .then((response) => {
+        if (!response.ok || !/^application\/pdf(?:;|$)/i.test(response.headers.get("Content-Type") || "")) return;
+        const bytes = Number(response.headers.get("Content-Length"));
+        if (!controller.signal.aborted && Number.isInteger(bytes) && bytes > 0) {
+          setGuideSize({ url: guideUrl, bytes });
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [guideUrl, providedGuideSize]);
   const [result, setResult] = useState({
     specs: [],
     loading: true,
@@ -253,35 +271,22 @@ function Documentation({ resources, quickStartGuide, clientRoot, sampleTypeTitle
       {(guideUrl || !!result.specs.length) && (
         <ExpandableRelatedList id="documentation-more">
           {guideUrl && (
-            <li key="quick-start-guide" className={styles.relatedItem}>
-              <DescriptionOutlinedIcon className={styles.relatedIcon} aria-hidden="true" />
-              <div className={styles.relatedLabel}>
-                <h3>Quick Start Guide for {sampleTypeTitle}</h3>
-                <p className={styles.relatedCode}>
-                  PDF
-                  {guideHtmlUrl && (
-                    <>
-                      <span className={styles.resourceSeparator} aria-hidden="true">|</span>
-                      <Link href={guideHtmlUrl} external>View HTML</Link>
-                    </>
-                  )}
-                  {quickStartGuide.filename && (
-                    <>
-                      <span className={styles.resourceSeparator} aria-hidden="true">|</span>
-                      <span>{quickStartGuide.filename}</span>
-                    </>
-                  )}
-                </p>
-              </div>
-              <Button
-                className={styles.relatedAction}
-                variant="outlined"
-                startIcon={<DownloadIcon />}
-                href={guideUrl}
-              >
-                Download PDF
-                <span className={styles.srOnly}> quick start guide</span>
-              </Button>
+            <li key="quick-start-guide" className={styles.documentationItem}>
+              <DocumentListItem
+                document={{
+                  name: quickStartGuide.filename || "",
+                  type: "application/pdf",
+                  size: guideSizeBytes || 0,
+                  description: `Quick Start Guide for ${sampleTypeTitle}${sampleTypeCode ? ` (${sampleTypeCode})` : ""}`,
+                  variants: [],
+                }}
+                containerComponent="div"
+                makeDownloadableLink={false}
+                enableDownloadButton
+                enableVariantChips
+                directDownloadUrl={guideUrl}
+                estimatedSize
+              />
             </li>
           )}
           {result.specs.map((spec) => (
@@ -296,6 +301,7 @@ function Documentation({ resources, quickStartGuide, clientRoot, sampleTypeTitle
                 containerComponent="div"
                 makeDownloadableLink={false}
                 enableDownloadButton
+                enableVariantChips
               />
             </li>
           ))}
@@ -930,6 +936,7 @@ export function CollectionProfile({
             quickStartGuide={profile.quickStartGuide}
             clientRoot={clientRoot}
             sampleTypeTitle={profile.title}
+            sampleTypeCode={profile.code}
           />
         </section>
         <section id="availability">
