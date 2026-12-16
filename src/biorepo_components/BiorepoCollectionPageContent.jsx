@@ -191,7 +191,9 @@ function ExpandableRelatedList({ id, children }) {
   );
 }
 
-function Documentation({ resources }) {
+function Documentation({ resources, quickStartGuide, clientRoot, sampleTypeTitle }) {
+  const guideUrl = safeUrl(profileResourceUrl(quickStartGuide?.url, clientRoot));
+  const guideHtmlUrl = safeUrl(profileResourceUrl(quickStartGuide?.htmlUrl, clientRoot));
   const [result, setResult] = useState({
     specs: [],
     loading: true,
@@ -245,11 +247,43 @@ function Documentation({ resources }) {
           to view their documentation.
         </p>
       )}
-      {!result.loading && !result.failed && !result.specs.length && (
+      {!result.loading && !result.failed && !result.specs.length && !guideUrl && (
         <p>No documentation is currently available for this sample type.</p>
       )}
-      {!!result.specs.length && (
+      {(guideUrl || !!result.specs.length) && (
         <ExpandableRelatedList id="documentation-more">
+          {guideUrl && (
+            <li key="quick-start-guide" className={styles.relatedItem}>
+              <DescriptionOutlinedIcon className={styles.relatedIcon} aria-hidden="true" />
+              <div className={styles.relatedLabel}>
+                <h3>Quick Start Guide for {sampleTypeTitle}</h3>
+                <p className={styles.relatedCode}>
+                  PDF
+                  {guideHtmlUrl && (
+                    <>
+                      <span className={styles.resourceSeparator} aria-hidden="true">|</span>
+                      <Link href={guideHtmlUrl} external>View HTML</Link>
+                    </>
+                  )}
+                  {quickStartGuide.filename && (
+                    <>
+                      <span className={styles.resourceSeparator} aria-hidden="true">|</span>
+                      <span>{quickStartGuide.filename}</span>
+                    </>
+                  )}
+                </p>
+              </div>
+              <Button
+                className={styles.relatedAction}
+                variant="outlined"
+                startIcon={<DownloadIcon />}
+                href={guideUrl}
+              >
+                Download PDF
+                <span className={styles.srOnly}> quick start guide</span>
+              </Button>
+            </li>
+          )}
           {result.specs.map((spec) => (
             <li key={spec.specNumber} className={styles.documentationItem}>
               <DocumentListItem
@@ -891,7 +925,12 @@ export function CollectionProfile({
         </section>
         <section id="documentation" aria-labelledby="documentation-heading">
           <h2 id="documentation-heading">Documentation</h2>
-          <Documentation resources={resources} />
+          <Documentation
+            resources={resources}
+            quickStartGuide={profile.quickStartGuide}
+            clientRoot={clientRoot}
+            sampleTypeTitle={profile.title}
+          />
         </section>
         <section id="availability">
           <h2>Availability</h2>
