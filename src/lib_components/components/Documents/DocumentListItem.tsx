@@ -109,6 +109,8 @@ const useStyles = makeStyles<MakeStylesProps>()((muiTheme: NeonTheme, { fullSeco
     width: fullSecondaryAction ? '200px' : '60px',
   },
   fileTypeChip: {
+    fontSize: 'inherit',
+    height: '1.5em',
     marginRight: '5px',
     backgroundColor: 'transparent',
     fontWeight: '400',
@@ -117,6 +119,8 @@ const useStyles = makeStyles<MakeStylesProps>()((muiTheme: NeonTheme, { fullSeco
     },
   },
   fileTypeChipSelected: {
+    fontSize: 'inherit',
+    height: '1.5em',
     marginRight: '5px',
     fontWeight: 500,
   },
@@ -566,9 +570,10 @@ const DocumentListItem: React.FC<DocumentListItemProps> = (
               fullWidth
               variant="outlined"
               href={directDownloadUrl}
+              style={{ textDecoration: 'none' }}
               startIcon={<DownloadIcon fontSize="small" />}
             >
-              Download {typeTitleString}
+              Download
             </Button>
           ) : (
             <Tooltip placement="top" title={`Download ${appliedDocument.name}`}>
