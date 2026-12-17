@@ -8,6 +8,9 @@ import AccordionDetails from '@mui/material/AccordionDetails';
 import AccordionSummary from '@mui/material/AccordionSummary';
 import Button from '@mui/material/Button';
 import Card from '@mui/material/Card';
+// #neon edit
+import CircularProgress from '@mui/material/CircularProgress';
+// #end neon edit
 import Divider from '@mui/material/Divider';
 import IconButton from '@mui/material/IconButton';
 import LinearProgress from '@mui/material/LinearProgress';
@@ -431,7 +434,13 @@ export default function CollectionTypeSummary() {
       </div>
     );
   }
-  if (!summary) return <p role="status">Loading sample type summary…</p>;
+  if (!summary) {
+    return (
+      <div style={{ display: 'flex', justifyContent: 'center', padding: 16 }}>
+        <CircularProgress size={32} aria-label="Loading sample type summary" />
+      </div>
+    );
+  }
 
   const { totalRecords } = summary;
   const visibleTypes = showAll
