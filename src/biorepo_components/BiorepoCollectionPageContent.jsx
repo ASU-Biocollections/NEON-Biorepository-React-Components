@@ -191,7 +191,34 @@ function ExpandableRelatedList({ id, children }) {
   );
 }
 
-function Documentation({ resources }) {
+function Documentation({ resources, quickStartGuide, clientRoot, sampleTypeTitle, sampleTypeCode }) {
+  const guideUrl = useMemo(() => {
+    const url = safeUrl(profileResourceUrl(quickStartGuide?.url, clientRoot));
+    if (!url) return url;
+    const parsedUrl = new URL(url, window.location.origin);
+    const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (timezone) parsedUrl.searchParams.set("citationTimezone", timezone);
+    return parsedUrl.href;
+  }, [quickStartGuide?.url, clientRoot]);
+  const providedGuideSize = Number.isInteger(quickStartGuide?.sizeBytes) && quickStartGuide.sizeBytes > 0
+    ? quickStartGuide.sizeBytes
+    : null;
+  const [guideSize, setGuideSize] = useState(null);
+  const guideSizeBytes = providedGuideSize ?? (guideSize && guideSize.url === guideUrl ? guideSize.bytes : null);
+  useEffect(() => {
+    if (!guideUrl || providedGuideSize !== null) return;
+    const controller = new AbortController();
+    fetch(guideUrl, { method: "HEAD", signal: controller.signal })
+      .then((response) => {
+        if (!response.ok || !/^application\/pdf(?:;|$)/i.test(response.headers.get("Content-Type") || "")) return;
+        const bytes = Number(response.headers.get("Content-Length"));
+        if (!controller.signal.aborted && Number.isInteger(bytes) && bytes > 0) {
+          setGuideSize({ url: guideUrl, bytes });
+        }
+      })
+      .catch(() => {});
+    return () => controller.abort();
+  }, [guideUrl, providedGuideSize]);
   const [result, setResult] = useState({
     specs: [],
     loading: true,
@@ -245,11 +272,30 @@ function Documentation({ resources }) {
           to view their documentation.
         </p>
       )}
-      {!result.loading && !result.failed && !result.specs.length && (
+      {!result.loading && !result.failed && !result.specs.length && !guideUrl && (
         <p>No documentation is currently available for this sample type.</p>
       )}
-      {!!result.specs.length && (
+      {(guideUrl || !!result.specs.length) && (
         <ExpandableRelatedList id="documentation-more">
+          {guideUrl && (
+            <li key="quick-start-guide" className={styles.documentationItem}>
+              <DocumentListItem
+                document={{
+                  name: quickStartGuide.filename || "",
+                  type: "application/pdf",
+                  size: guideSizeBytes || 0,
+                  description: `Quick Start Guide for ${sampleTypeTitle}${sampleTypeCode ? ` (${sampleTypeCode})` : ""}`,
+                  variants: [],
+                }}
+                containerComponent="div"
+                makeDownloadableLink={false}
+                enableDownloadButton
+                enableVariantChips
+                directDownloadUrl={guideUrl}
+                estimatedSize
+              />
+            </li>
+          )}
           {result.specs.map((spec) => (
             <li key={spec.specNumber} className={styles.documentationItem}>
               <DocumentListItem
@@ -262,6 +308,7 @@ function Documentation({ resources }) {
                 containerComponent="div"
                 makeDownloadableLink={false}
                 enableDownloadButton
+                enableVariantChips
               />
             </li>
           ))}
@@ -891,7 +938,13 @@ export function CollectionProfile({
         </section>
         <section id="documentation" aria-labelledby="documentation-heading">
           <h2 id="documentation-heading">Documentation</h2>
-          <Documentation resources={resources} />
+          <Documentation
+            resources={resources}
+            quickStartGuide={profile.quickStartGuide}
+            clientRoot={clientRoot}
+            sampleTypeTitle={profile.collectionName}
+            sampleTypeCode={profile.code}
+          />
         </section>
         <section id="availability">
           <h2>Availability</h2>

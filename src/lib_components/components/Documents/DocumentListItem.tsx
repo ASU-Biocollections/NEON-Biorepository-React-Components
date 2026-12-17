@@ -109,6 +109,8 @@ const useStyles = makeStyles<MakeStylesProps>()((muiTheme: NeonTheme, { fullSeco
     width: fullSecondaryAction ? '200px' : '60px',
   },
   fileTypeChip: {
+    fontSize: 'inherit',
+    height: '1.5em',
     marginRight: '5px',
     backgroundColor: 'transparent',
     fontWeight: '400',
@@ -117,6 +119,8 @@ const useStyles = makeStyles<MakeStylesProps>()((muiTheme: NeonTheme, { fullSeco
     },
   },
   fileTypeChipSelected: {
+    fontSize: 'inherit',
+    height: '1.5em',
     marginRight: '5px',
     fontWeight: 500,
   },
@@ -292,6 +296,8 @@ export interface DocumentListItemProps {
   fetchVariants?: Nullable<boolean>;
   enableVariantChips?: Nullable<boolean>;
   containerComponent?: Undef<React.ElementType<React.HTMLAttributes<HTMLDivElement>>>;
+  directDownloadUrl?: string;
+  estimatedSize?: boolean;
 }
 
 const DocumentListItem: React.FC<DocumentListItemProps> = (
@@ -305,6 +311,8 @@ const DocumentListItem: React.FC<DocumentListItemProps> = (
     fetchVariants,
     enableVariantChips,
     containerComponent,
+    directDownloadUrl,
+    estimatedSize,
   }: DocumentListItemProps = props;
   const containerRef: React.RefObject<HTMLDivElement|HTMLAnchorElement|undefined> = useRef(
     undefined,
@@ -507,7 +515,7 @@ const DocumentListItem: React.FC<DocumentListItemProps> = (
     let sizeDisplay = (<span><i>n/a</i></span>);
     if (appliedDocument.size) {
       sizeDisplay = (
-        <span title={`file size: ${DocumentService.formatBytes(appliedDocument.size)}`}>
+        <span title={`${estimatedSize ? 'estimated ' : ''}file size: ${DocumentService.formatBytes(appliedDocument.size)}`}>
           {DocumentService.formatBytes(appliedDocument.size)}
         </span>
       );
@@ -554,6 +562,34 @@ const DocumentListItem: React.FC<DocumentListItemProps> = (
   };
   const renderAction = (): React.JSX.Element|null => {
     if (!(enableDownloadButton === true)) return null;
+    if (directDownloadUrl) {
+      return (
+        <div className={classes.listItemSecondaryActionContainer}>
+          {fullSecondaryAction ? (
+            <Button
+              fullWidth
+              variant="outlined"
+              href={directDownloadUrl}
+              style={{ textDecoration: 'none' }}
+              startIcon={<DownloadIcon fontSize="small" />}
+            >
+              Download
+            </Button>
+          ) : (
+            <Tooltip placement="top" title={`Download ${appliedDocument.name}`}>
+              <IconButton
+                color="primary"
+                href={directDownloadUrl}
+                size="large"
+                aria-label={`Download ${appliedDocument.name}`}
+              >
+                <DownloadIcon fontSize="small" />
+              </IconButton>
+            </Tooltip>
+          )}
+        </div>
+      );
+    }
     if (isFetchingVariants) {
       return (
         <div className={classes.listItemSecondaryActionContainer}>
