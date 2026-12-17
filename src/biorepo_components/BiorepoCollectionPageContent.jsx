@@ -208,10 +208,12 @@ function Documentation({ resources, quickStartGuide, clientRoot, sampleTypeTitle
   useEffect(() => {
     if (!guideUrl || providedGuideSize !== null) return;
     const controller = new AbortController();
-    fetch(guideUrl, { method: "HEAD", signal: controller.signal })
-      .then((response) => {
-        if (!response.ok || !/^application\/pdf(?:;|$)/i.test(response.headers.get("Content-Type") || "")) return;
-        const bytes = Number(response.headers.get("Content-Length"));
+    const sizeUrl = new URL(guideUrl);
+    sizeUrl.searchParams.set("format", "size");
+    fetch(sizeUrl.href, { signal: controller.signal })
+      .then((response) => response.ok ? response.json() : null)
+      .then((data) => {
+        const bytes = data?.sizeBytes;
         if (!controller.signal.aborted && Number.isInteger(bytes) && bytes > 0) {
           setGuideSize({ url: guideUrl, bytes });
         }
