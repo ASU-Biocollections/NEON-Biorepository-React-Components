@@ -3,7 +3,7 @@ import React, { useEffect, useState } from 'react';
 import DataProductAvailability from '../lib_components/components/DataProductAvailability/DataProductAvailability';
 
 export default function BiorepoSearchMetrics() {
-  const [siteCodes, setSiteCodes] = useState(window.biorepoAvailabilitySiteCodes);
+  const [siteCodes, setSiteCodes] = useState(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
@@ -27,7 +27,6 @@ export default function BiorepoSearchMetrics() {
         if (!response.ok) throw new Error('Metrics request failed');
         const sites = await response.json();
         if (!Array.isArray(sites)) throw new Error('Invalid metrics response');
-        window.biorepoAvailabilitySiteCodes = sites;
         setSiteCodes(sites);
       } catch {
         if (!controller.signal.aborted) setFailed(true);
