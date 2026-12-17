@@ -273,14 +273,50 @@ export default function CollectionTypeSummary() {
 
   const [protocolMap, setProtocolMap] = useState({});
 
-  const sampleTypes = React.useMemo(() => {
-    const data = window.biorepoCollectionTypeSummary || [];
-    return [...data].sort((a, b) => b.total - a.total);
-  }, []);
-
-  const totalRecords = window.biorepoCollectionTypeSummaryTotal || 0;
+  const [summary, setSummary] = useState(() => (
+    window.biorepoCollectionTypeSummary === null ? null : {
+      families: window.biorepoCollectionTypeSummary || [],
+      totalRecords: window.biorepoCollectionTypeSummaryTotal || 0,
+    }
+  ));
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
+    if (summary || failed) return undefined;
+
+    const { searchvar } = document.getElementById('biorepo-coll-type').dataset;
+    const controller = new AbortController();
+    const loadSummary = async () => {
+      try {
+        const response = await fetch(window.location.href, {
+          method: 'POST',
+          headers: { 'X-Biorepo-Summary': '1' },
+          body: searchvar ? new URLSearchParams({ searchvar }) : undefined,
+          signal: controller.signal,
+        });
+        if (!response.ok) throw new Error('Summary request failed');
+        const data = await response.json();
+        if (!Array.isArray(data?.families) || !Number.isInteger(data.totalRecords)) {
+          throw new Error('Invalid summary response');
+        }
+        setSummary(data);
+      } catch {
+        if (!controller.signal.aborted) setFailed(true);
+      }
+    };
+
+    loadSummary();
+    return () => controller.abort();
+  }, [summary, failed]);
+
+  const sampleTypes = React.useMemo(
+    () => (summary ? [...summary.families].sort((a, b) => b.total - a.total) : []),
+    [summary],
+  );
+
+  useEffect(() => {
+    if (!sampleTypes.length) return;
+
     const fetchProtocols = async () => {
       const response = await fetch(
         'https://data.neonscience.org/api/v0/documents',
@@ -388,6 +424,16 @@ export default function CollectionTypeSummary() {
     fetchProtocols();
   }, [sampleTypes]);
 
+  if (failed) {
+    return (
+      <div role="alert">
+        Could not load the sample type summary. <button type="button" onClick={() => setFailed(false)}>Try again</button>
+      </div>
+    );
+  }
+  if (!summary) return <p role="status">Loading sample type summary…</p>;
+
+  const { totalRecords } = summary;
   const visibleTypes = showAll
     ? sampleTypes
     : sampleTypes.slice(0, 3);
