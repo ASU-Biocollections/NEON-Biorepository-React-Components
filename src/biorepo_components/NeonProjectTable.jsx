@@ -306,24 +306,35 @@ ProjectRow.propTypes = {
   index: PropTypes.number.isRequired,
 };
 
-function ProjectOverview({ endpoint }) {
-  const [overview, setOverview] = React.useState(null);
+function useProjectData(endpoint, action, initialData = null) {
+  const [data, setData] = React.useState(initialData);
   const [failed, setFailed] = React.useState(false);
   const [retry, setRetry] = React.useState(0);
   React.useEffect(() => {
+    if (!endpoint || initialData) return undefined;
     const controller = new AbortController();
     const url = new URL(endpoint, window.location.href);
-    url.searchParams.set('action', 'overview');
+    url.searchParams.set('action', action);
     setFailed(false);
     fetch(url, { signal: controller.signal, credentials: 'same-origin' })
       .then(response => {
-        if (!response.ok) throw new Error('Overview unavailable');
+        if (!response.ok) throw new Error('Project data unavailable');
         return response.json();
       })
-      .then(data => { if (!controller.signal.aborted) setOverview(data); })
+      .then(value => {
+        if (action === 'options' && (!Array.isArray(value?.db) || !Array.isArray(value?.site))) {
+          throw new Error('Invalid project filters');
+        }
+        if (!controller.signal.aborted) setData(value);
+      })
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [endpoint, retry]);
+  }, [endpoint, action, initialData, retry]);
+  return { data, failed, retry: () => setRetry(value => value + 1) };
+}
+
+function ProjectOverview({ endpoint }) {
+  const { data: overview, failed, retry } = useProjectData(endpoint, 'overview');
   return (
     <section id="project-overview" aria-label="Public research project overview" aria-busy={!overview && !failed}>
       <dl className="overview-metrics">
@@ -352,7 +363,7 @@ function ProjectOverview({ endpoint }) {
       </dl>
       <div className="overview-footer">
         <p className="overview-note">Across all public projects.</p>
-        {failed && <Button size="small" onClick={() => setRetry(value => value + 1)}>Retry totals</Button>}
+        {failed && <Button size="small" onClick={retry}>Retry totals</Button>}
       </div>
     </section>
   );
@@ -383,6 +394,10 @@ FilterPopper.propTypes = { children: PropTypes.node, ownerState: PropTypes.objec
 function NeonTableContent() {
   const { classes } = useStyles();
   const config = React.useMemo(() => window.NEON_PROJECT_SEARCH || {}, []);
+  const { data: choices, failed: choicesFailed, retry: retryChoices } = useProjectData(
+    config.error ? null : config.endpoint, 'options', config.options,
+  );
+  const choicesLoading = !config.error && !choices && !choicesFailed;
   const [filters, setFilters] = React.useState(() => config.filters || emptyProjectFilters());
   const [search, setSearch] = React.useState(filters.q);
   const [expanded, setExpanded] = React.useState({});
@@ -514,7 +529,7 @@ function NeonTableContent() {
           {[
             ['db', 'Sample types'], ['site', 'Sites and domains'],
           ].map(([key, label]) => {
-            const options = (config.options?.[key] || []).map(option => ({
+            const options = (choices?.[key] || []).map(option => ({
               ...option,
               label: `${option.label}${key === 'db' && option.code ? ` (${option.code})` : ''}`,
             }));
@@ -529,7 +544,9 @@ function NeonTableContent() {
                 disableCloseOnSelect
                 limitTags={2}
                 size="small"
-                disabled={!!config.error}
+                disabled={!!config.error || choicesFailed}
+                loading={choicesLoading}
+                popupIcon={choicesLoading ? <CircularProgress size={16} aria-label={`Loading ${label.toLowerCase()}`} /> : undefined}
                 options={options}
                 value={selected}
                 getOptionLabel={option => option.label}
@@ -542,6 +559,11 @@ function NeonTableContent() {
             );
           })}
         </Box>
+        {choicesFailed && (
+          <Alert severity="error" action={<Button color="inherit" size="small" onClick={retryChoices}>Retry filters</Button>}>
+            Sample types and sites could not be loaded.
+          </Alert>
+        )}
       </Box>
       {error && (
         <Alert severity="error" sx={{ m: 2 }} action={!config.error && (
