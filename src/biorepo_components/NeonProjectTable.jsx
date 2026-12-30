@@ -146,6 +146,8 @@ const useStyles = makeStyles()((theme) => ({
   moreInfoButton: {
     alignSelf: 'flex-start',
     marginTop: 'auto',
+    whiteSpace: 'nowrap',
+    border: '1px solid transparent', // Reserve the same space as the Close Details outline.
   },
 
   '@media (max-width: 800px)': {
@@ -194,7 +196,7 @@ function ProjectDetails({ rowData }) {
           <Button
             variant="contained"
             color="primary"
-            size="large"
+            size="medium"
             href={`neonpublic.php?datasetid=${rowData.datasetid}`}
             endIcon={<ArrowForwardIosIcon />}
             className={classes.moreInfoButton}
