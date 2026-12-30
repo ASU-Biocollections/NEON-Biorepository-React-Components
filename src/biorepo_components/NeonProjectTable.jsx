@@ -7,6 +7,7 @@ import { makeStyles } from '../lib_components/components/Theme/makeStyles';
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
 import Autocomplete from '@mui/material/Autocomplete';
+import CircularProgress from '@mui/material/CircularProgress';
 import Grow from '@mui/material/Grow';
 import LinearProgress from '@mui/material/LinearProgress';
 import Popper from '@mui/material/Popper';
@@ -37,9 +38,32 @@ import {
 
 import Theme from '../lib_components/components/Theme/Theme';
 
+// Match the small MUI chips in both fields and their dropdown menus.
+const filterTextSize = '0.8125rem';
+
 const useStyles = makeStyles()((theme) => ({
+  projectFilters: {
+    '& .MuiTextField-root .MuiInputBase-root, & .MuiTextField-root .MuiOutlinedInput-notchedOutline legend': {
+      fontSize: filterTextSize,
+    },
+    '& .MuiTextField-root .MuiInputLabel-root': {
+      fontSize: filterTextSize,
+      transform: 'translate(14px, 8.5px)',
+      '&.MuiInputLabel-shrink': { transform: 'translate(14px, -50%)' },
+    },
+  },
+
+  filterList: {
+    '& .MuiAutocomplete-option, & .MuiAutocomplete-groupLabel': { fontSize: filterTextSize },
+  },
+
   tableContainer: {
     backgroundColor: '#fff',
+
+    '& td.MuiTableCell-body a.project-title': {
+      color: '#005dab',
+      textDecoration: 'underline',
+    },
 
     '& table': {
       margin: '0 !important',
@@ -122,6 +146,8 @@ const useStyles = makeStyles()((theme) => ({
   moreInfoButton: {
     alignSelf: 'flex-start',
     marginTop: 'auto',
+    whiteSpace: 'nowrap',
+    border: '1px solid transparent', // Reserve the same space as the Close Details outline.
   },
 
   '@media (max-width: 800px)': {
@@ -170,12 +196,12 @@ function ProjectDetails({ rowData }) {
           <Button
             variant="contained"
             color="primary"
-            size="large"
+            size="medium"
             href={`neonpublic.php?datasetid=${rowData.datasetid}`}
             endIcon={<ArrowForwardIosIcon />}
             className={classes.moreInfoButton}
           >
-            More Info
+            View Project
           </Button>
         </Box>
 
@@ -241,7 +267,11 @@ function ProjectRow({ data, isOpen, onToggle, index }) {
     <React.Fragment>
       <TableRow sx={{ backgroundColor: index % 2 === 0 ? Theme.palette.common.white : Theme.palette.grey[100] }}>
         <TableCell sx={{ width: '55%' }}>
-          <span dangerouslySetInnerHTML={{ __html: data.name || '' }} />
+          <a
+            className="project-title"
+            href={`neonpublic.php?datasetid=${data.datasetid}`}
+            dangerouslySetInnerHTML={{ __html: data.name || `Project ${data.datasetid}` }}
+          />
         </TableCell>
         <TableCell sx={{ width: '25%' }}>{data.researcherName}</TableCell>
         <TableCell sx={{ width: '20%', textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -276,24 +306,35 @@ ProjectRow.propTypes = {
   index: PropTypes.number.isRequired,
 };
 
-function ProjectOverview({ endpoint }) {
-  const [overview, setOverview] = React.useState(null);
+function useProjectData(endpoint, action, initialData = null) {
+  const [data, setData] = React.useState(initialData);
   const [failed, setFailed] = React.useState(false);
   const [retry, setRetry] = React.useState(0);
   React.useEffect(() => {
+    if (!endpoint || initialData) return undefined;
     const controller = new AbortController();
     const url = new URL(endpoint, window.location.href);
-    url.searchParams.set('action', 'overview');
+    url.searchParams.set('action', action);
     setFailed(false);
     fetch(url, { signal: controller.signal, credentials: 'same-origin' })
       .then(response => {
-        if (!response.ok) throw new Error('Overview unavailable');
+        if (!response.ok) throw new Error('Project data unavailable');
         return response.json();
       })
-      .then(data => { if (!controller.signal.aborted) setOverview(data); })
+      .then(value => {
+        if (action === 'options' && (!Array.isArray(value?.db) || !Array.isArray(value?.site))) {
+          throw new Error('Invalid project filters');
+        }
+        if (!controller.signal.aborted) setData(value);
+      })
       .catch(() => { if (!controller.signal.aborted) setFailed(true); });
     return () => controller.abort();
-  }, [endpoint, retry]);
+  }, [endpoint, action, initialData, retry]);
+  return { data, failed, retry: () => setRetry(value => value + 1) };
+}
+
+function ProjectOverview({ endpoint }) {
+  const { data: overview, failed, retry } = useProjectData(endpoint, 'overview');
   return (
     <section id="project-overview" aria-label="Public research project overview" aria-busy={!overview && !failed}>
       <dl className="overview-metrics">
@@ -303,13 +344,26 @@ function ProjectOverview({ endpoint }) {
         ].map(([key, label]) => (
           <div className="overview-metric" key={key}>
             <dt>{label}</dt>
-            <dd>{overview ? Number(overview[key]).toLocaleString('en-US') : '—'}</dd>
+            <dd>
+              {overview ? Number(overview[key]).toLocaleString('en-US') : failed ? '—' : (
+                <CircularProgress
+                  aria-label={`Loading ${label.toLowerCase()}`}
+                  color="inherit"
+                  size="0.8em"
+                  disableShrink
+                  sx={{
+                    verticalAlign: 'middle',
+                    '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+                  }}
+                />
+              )}
+            </dd>
           </div>
         ))}
       </dl>
       <div className="overview-footer">
         <p className="overview-note">Across all public projects.</p>
-        {failed && <Button size="small" onClick={() => setRetry(value => value + 1)}>Retry totals</Button>}
+        {failed && <Button size="small" onClick={retry}>Retry totals</Button>}
       </div>
     </section>
   );
@@ -340,6 +394,10 @@ FilterPopper.propTypes = { children: PropTypes.node, ownerState: PropTypes.objec
 function NeonTableContent() {
   const { classes } = useStyles();
   const config = React.useMemo(() => window.NEON_PROJECT_SEARCH || {}, []);
+  const { data: choices, failed: choicesFailed, retry: retryChoices } = useProjectData(
+    config.error ? null : config.endpoint, 'options', config.options,
+  );
+  const choicesLoading = !config.error && !choices && !choicesFailed;
   const [filters, setFilters] = React.useState(() => config.filters || emptyProjectFilters());
   const [search, setSearch] = React.useState(filters.q);
   const [expanded, setExpanded] = React.useState({});
@@ -403,10 +461,45 @@ function NeonTableContent() {
   }, []);
   const hasFilters = search || filters.db.length || filters.site.length;
 
+  const renderPagination = (position) => {
+    const top = position === 'top';
+    return (
+      <TablePagination
+        component="nav"
+        aria-label={top ? 'Pagination above projects' : 'Pagination below projects'}
+        slotProps={{ displayedRows: top ? { 'aria-live': 'polite', 'aria-atomic': true } : {} }}
+        sx={{
+          containerType: 'inline-size',
+          '& .MuiTablePagination-spacer': { display: 'none' },
+          '& .MuiTablePagination-toolbar': {
+            justifyContent: top ? 'flex-start' : 'flex-end', flexWrap: 'wrap', gap: 1, px: top ? 2 : 1, py: 1,
+            '@container (max-width: 480px)': {
+              display: 'grid', gridTemplateColumns: 'minmax(0, max-content) max-content',
+              justifyItems: top ? 'start' : 'end',
+              '& .MuiTablePagination-actions': { ml: 0 },
+            },
+          },
+          '& .MuiTablePagination-selectLabel, & .MuiTablePagination-displayedRows': {
+            display: 'block', m: 0,
+          },
+        }}
+        count={loading || error ? -1 : result.total}
+        page={Math.max(0, result.page - 1)}
+        rowsPerPage={filters.pageSize}
+        rowsPerPageOptions={[10, 25, 50, 100]}
+        labelRowsPerPage="Projects per page:"
+        labelDisplayedRows={({ from, to, count }) => (loading ? 'Loading…' : error ? '' : `${from}–${to} of ${count}`)}
+        disabled={loading || !!error}
+        onPageChange={(_event, page) => navigate({ ...filters, page: page + 1 })}
+        onRowsPerPageChange={event => navigate({ ...filters, pageSize: Number(event.target.value), page: 1 })}
+      />
+    );
+  };
+
   return (
     <Box className={classes.tableContainer}>
       {config.endpoint && !config.error && <ProjectOverview endpoint={config.endpoint} />}
-      <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <Box className={classes.projectFilters} sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2 }}>
           <TextField
             size="small"
@@ -432,11 +525,11 @@ function NeonTableContent() {
             Clear Filters
           </Button>
         </Box>
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }}>
           {[
             ['db', 'Sample types'], ['site', 'Sites and domains'],
           ].map(([key, label]) => {
-            const options = (config.options?.[key] || []).map(option => ({
+            const options = (choices?.[key] || []).map(option => ({
               ...option,
               label: `${option.label}${key === 'db' && option.code ? ` (${option.code})` : ''}`,
             }));
@@ -446,11 +539,14 @@ function NeonTableContent() {
               <Autocomplete
                 key={key}
                 slots={{ popper: FilterPopper }}
+                classes={{ listbox: classes.filterList }}
                 multiple
                 disableCloseOnSelect
                 limitTags={2}
                 size="small"
-                disabled={!!config.error}
+                disabled={!!config.error || choicesFailed}
+                loading={choicesLoading}
+                popupIcon={choicesLoading ? <CircularProgress size={16} aria-label={`Loading ${label.toLowerCase()}`} /> : undefined}
                 options={options}
                 value={selected}
                 getOptionLabel={option => option.label}
@@ -463,12 +559,18 @@ function NeonTableContent() {
             );
           })}
         </Box>
+        {choicesFailed && (
+          <Alert severity="error" action={<Button color="inherit" size="small" onClick={retryChoices}>Retry filters</Button>}>
+            Sample types and sites could not be loaded.
+          </Alert>
+        )}
       </Box>
       {error && (
         <Alert severity="error" sx={{ m: 2 }} action={!config.error && (
           <Button color="inherit" size="small" onClick={() => setRetry(value => value + 1)}>Retry</Button>
         )}>{error}</Alert>
       )}
+      {renderPagination('top')}
       <Box sx={{ height: 4 }}>{loading && <LinearProgress aria-label="Loading projects" />}</Box>
       <Box sx={{ overflowX: 'auto' }} aria-busy={loading}>
         <Table aria-label="Research projects">
@@ -498,18 +600,7 @@ function NeonTableContent() {
           </TableBody>
         </Table>
       </Box>
-      <TablePagination
-        component="div"
-        count={loading || error ? -1 : result.total}
-        page={Math.max(0, result.page - 1)}
-        rowsPerPage={filters.pageSize}
-        rowsPerPageOptions={[10, 25, 50, 100]}
-        labelRowsPerPage="Projects per page:"
-        labelDisplayedRows={({ from, to, count }) => (loading ? 'Loading…' : error ? '' : `${from}–${to} of ${count}`)}
-        disabled={loading || !!error}
-        onPageChange={(_event, page) => navigate({ ...filters, page: page + 1 })}
-        onRowsPerPageChange={event => navigate({ ...filters, pageSize: Number(event.target.value), page: 1 })}
-      />
+      {renderPagination('bottom')}
     </Box>
   );
 }
