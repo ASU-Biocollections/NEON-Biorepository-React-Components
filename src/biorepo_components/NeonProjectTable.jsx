@@ -7,6 +7,7 @@ import { makeStyles } from '../lib_components/components/Theme/makeStyles';
 import Box from '@mui/material/Box';
 import Alert from '@mui/material/Alert';
 import Autocomplete from '@mui/material/Autocomplete';
+import CircularProgress from '@mui/material/CircularProgress';
 import Grow from '@mui/material/Grow';
 import LinearProgress from '@mui/material/LinearProgress';
 import Popper from '@mui/material/Popper';
@@ -37,9 +38,32 @@ import {
 
 import Theme from '../lib_components/components/Theme/Theme';
 
+// Match the small MUI chips in both fields and their dropdown menus.
+const filterTextSize = '0.8125rem';
+
 const useStyles = makeStyles()((theme) => ({
+  projectFilters: {
+    '& .MuiTextField-root .MuiInputBase-root, & .MuiTextField-root .MuiOutlinedInput-notchedOutline legend': {
+      fontSize: filterTextSize,
+    },
+    '& .MuiTextField-root .MuiInputLabel-root': {
+      fontSize: filterTextSize,
+      transform: 'translate(14px, 8.5px)',
+      '&.MuiInputLabel-shrink': { transform: 'translate(14px, -50%)' },
+    },
+  },
+
+  filterList: {
+    '& .MuiAutocomplete-option, & .MuiAutocomplete-groupLabel': { fontSize: filterTextSize },
+  },
+
   tableContainer: {
     backgroundColor: '#fff',
+
+    '& td.MuiTableCell-body a.project-title': {
+      color: '#005dab',
+      textDecoration: 'underline',
+    },
 
     '& table': {
       margin: '0 !important',
@@ -175,7 +199,7 @@ function ProjectDetails({ rowData }) {
             endIcon={<ArrowForwardIosIcon />}
             className={classes.moreInfoButton}
           >
-            More Info
+            View Project
           </Button>
         </Box>
 
@@ -241,7 +265,11 @@ function ProjectRow({ data, isOpen, onToggle, index }) {
     <React.Fragment>
       <TableRow sx={{ backgroundColor: index % 2 === 0 ? Theme.palette.common.white : Theme.palette.grey[100] }}>
         <TableCell sx={{ width: '55%' }}>
-          <span dangerouslySetInnerHTML={{ __html: data.name || '' }} />
+          <a
+            className="project-title"
+            href={`neonpublic.php?datasetid=${data.datasetid}`}
+            dangerouslySetInnerHTML={{ __html: data.name || `Project ${data.datasetid}` }}
+          />
         </TableCell>
         <TableCell sx={{ width: '25%' }}>{data.researcherName}</TableCell>
         <TableCell sx={{ width: '20%', textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -303,7 +331,20 @@ function ProjectOverview({ endpoint }) {
         ].map(([key, label]) => (
           <div className="overview-metric" key={key}>
             <dt>{label}</dt>
-            <dd>{overview ? Number(overview[key]).toLocaleString('en-US') : '—'}</dd>
+            <dd>
+              {overview ? Number(overview[key]).toLocaleString('en-US') : failed ? '—' : (
+                <CircularProgress
+                  aria-label={`Loading ${label.toLowerCase()}`}
+                  color="inherit"
+                  size="0.8em"
+                  disableShrink
+                  sx={{
+                    verticalAlign: 'middle',
+                    '@media (prefers-reduced-motion: reduce)': { animation: 'none' },
+                  }}
+                />
+              )}
+            </dd>
           </div>
         ))}
       </dl>
@@ -403,10 +444,45 @@ function NeonTableContent() {
   }, []);
   const hasFilters = search || filters.db.length || filters.site.length;
 
+  const renderPagination = (position) => {
+    const top = position === 'top';
+    return (
+      <TablePagination
+        component="nav"
+        aria-label={top ? 'Pagination above projects' : 'Pagination below projects'}
+        slotProps={{ displayedRows: top ? { 'aria-live': 'polite', 'aria-atomic': true } : {} }}
+        sx={{
+          containerType: 'inline-size',
+          '& .MuiTablePagination-spacer': { display: 'none' },
+          '& .MuiTablePagination-toolbar': {
+            justifyContent: top ? 'flex-start' : 'flex-end', flexWrap: 'wrap', gap: 1, px: top ? 2 : 1, py: 1,
+            '@container (max-width: 480px)': {
+              display: 'grid', gridTemplateColumns: 'minmax(0, max-content) max-content',
+              justifyItems: top ? 'start' : 'end',
+              '& .MuiTablePagination-actions': { ml: 0 },
+            },
+          },
+          '& .MuiTablePagination-selectLabel, & .MuiTablePagination-displayedRows': {
+            display: 'block', m: 0,
+          },
+        }}
+        count={loading || error ? -1 : result.total}
+        page={Math.max(0, result.page - 1)}
+        rowsPerPage={filters.pageSize}
+        rowsPerPageOptions={[10, 25, 50, 100]}
+        labelRowsPerPage="Projects per page:"
+        labelDisplayedRows={({ from, to, count }) => (loading ? 'Loading…' : error ? '' : `${from}–${to} of ${count}`)}
+        disabled={loading || !!error}
+        onPageChange={(_event, page) => navigate({ ...filters, page: page + 1 })}
+        onRowsPerPageChange={event => navigate({ ...filters, pageSize: Number(event.target.value), page: 1 })}
+      />
+    );
+  };
+
   return (
     <Box className={classes.tableContainer}>
       {config.endpoint && !config.error && <ProjectOverview endpoint={config.endpoint} />}
-      <Box sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <Box className={classes.projectFilters} sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 2 }}>
           <TextField
             size="small"
@@ -446,6 +522,7 @@ function NeonTableContent() {
               <Autocomplete
                 key={key}
                 slots={{ popper: FilterPopper }}
+                classes={{ listbox: classes.filterList }}
                 multiple
                 disableCloseOnSelect
                 limitTags={2}
@@ -469,6 +546,7 @@ function NeonTableContent() {
           <Button color="inherit" size="small" onClick={() => setRetry(value => value + 1)}>Retry</Button>
         )}>{error}</Alert>
       )}
+      {renderPagination('top')}
       <Box sx={{ height: 4 }}>{loading && <LinearProgress aria-label="Loading projects" />}</Box>
       <Box sx={{ overflowX: 'auto' }} aria-busy={loading}>
         <Table aria-label="Research projects">
@@ -498,18 +576,7 @@ function NeonTableContent() {
           </TableBody>
         </Table>
       </Box>
-      <TablePagination
-        component="div"
-        count={loading || error ? -1 : result.total}
-        page={Math.max(0, result.page - 1)}
-        rowsPerPage={filters.pageSize}
-        rowsPerPageOptions={[10, 25, 50, 100]}
-        labelRowsPerPage="Projects per page:"
-        labelDisplayedRows={({ from, to, count }) => (loading ? 'Loading…' : error ? '' : `${from}–${to} of ${count}`)}
-        disabled={loading || !!error}
-        onPageChange={(_event, page) => navigate({ ...filters, page: page + 1 })}
-        onRowsPerPageChange={event => navigate({ ...filters, pageSize: Number(event.target.value), page: 1 })}
-      />
+      {renderPagination('bottom')}
     </Box>
   );
 }
